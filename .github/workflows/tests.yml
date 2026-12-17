@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Finance Tracker — Unit tests
+        run: npm run test:unit
+
+      - name: Finance Tracker — Playwright E2E tests
+        run: npm run test:e2e
+
+      - name: Finance Tracker — Design/test coverage check
+        run: npm run test:coverage
+
+      - name: Investment Tracker — Unit tests
+        run: npm run test:investment:unit
+
+      - name: Investment Tracker — Playwright E2E tests
+        run: npm run test:investment:e2e

@@ -1,4 +1,12 @@
 {
+  "scripts": {
+    "test:unit": "node run-tests.js",
+    "test:e2e": "npx playwright test --config=e2e/playwright.config.js",
+    "test:coverage": "node e2e/check-coverage.js",
+    "test:investment:unit": "node investment-tracker/run-tests.js",
+    "test:investment:e2e": "npx playwright test --config=investment-tracker/e2e/playwright.config.js",
+    "test": "npm run test:unit && npm run test:e2e && npm run test:coverage && npm run test:investment:unit && npm run test:investment:e2e"
+  },
   "dependencies": {
     "@playwright/test": "1.56"
   }

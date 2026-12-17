@@ -55,15 +55,24 @@ Displaying workflow_orchestration.md.
 
 
 
-## verify we good workflow
+## GitHub Branch & Release Workflow (`verify we good`)
 
-Before starting any planned work, always rebase against `origin/main` first:
+All changes follow a branch → stage on GitHub → test → merge-to-`main` workflow:
 
-```bash
-git fetch origin main && git rebase origin/main
-```
-
-This keeps the branch current and surfaces conflicts early.
+1. **Start from latest `origin/main`:**
+   ```bash
+   git fetch origin main && git checkout -b <feature-branch> origin/main
+   ```
+   (Or if already on a feature branch, rebase onto `origin/main` first: `git fetch origin main && git rebase origin/main`.)
+2. **Run all tests before committing or pushing:**
+   Always run **every available test suite** — unit tests, Playwright E2E tests, and coverage checks for **both** `finance-tracker` and `investment-tracker` (`npm test` / `/tests`) — before committing, pushing, opening a pull request, or merging. Never commit, push, or merge with a failing test suite.
+3. **Stage on GitHub for verification:**
+   Push the feature branch to GitHub (`git push -u origin <feature-branch>`) so changes can be tested and reviewed (including CI checks on branches and pull requests).
+4. **Merge back to `main` only after confirmation:**
+   Once the user confirms everything works as expected and all tests pass:
+   - Rebase onto `origin/main` (`git fetch origin main && git rebase origin/main`)
+   - Re-run all tests (`npm test` / `/tests`)
+   - Fast-forward `main` (`git checkout main && git merge --ff-only <feature-branch>`) and push (`git push origin main`), or merge via GitHub Pull Request after CI passes.
 
 ## Memory
 
@@ -181,7 +190,7 @@ When adding tests for a new feature, insert the suite in the matching section.
 
 Pure refactors must always land in a **separate commit** before feature changes. Never mix a refactor with a feature in the same commit.
 
-**Before every commit:** Run `/tests` and confirm both suites pass. Never commit with a failing test suite.
+**Before every commit, push, PR, or merge:** Run `/tests` (`npm test`) and confirm **all** unit tests, Playwright E2E tests, and coverage checks pass for both `finance-tracker` and `investment-tracker`. Never commit, push, or merge with a failing test suite.
 
 ## E2E Testing — Playwright
 
