@@ -20,7 +20,7 @@ Always report the result of `git push` explicitly. If the push to remote fails, 
 
 ## Auto-Push Feature Branch & Rebase-Main Verification
 
-Use dynamic, intent-based `feat/<short-name>` branches via the `start-feature` and `rebase-main` skills, and always run `git` commands (`git fetch`, `git checkout`, `git push`, etc.) as **standalone commands** (never chained with `&&`) so prefix auto-approval works for any branch name. After Phase 1 approval and green tests in Phase 2, automatically commit and push `feat/<short-name>` to `origin`. On `rebase-main`, always rebase + fast-forward (no merge commits), re-run `npm test` **on `main`**, push `origin main`, and only delete the feature branch after all tests pass and `main` is pushed.
+Use dynamic, intent-based `feat/<short-name>` branches via the `start-feature` and `rebase-main` skills, and always run `git` commands (`git fetch`, `git checkout`, `git push`, etc.) as **standalone commands** (never chained with `&&`) so prefix auto-approval works for any branch name. After Phase 1 approval and green tests in Phase 2, automatically commit and push `feat/<short-name>` to `origin`. On `rebase-main`, always rebase + fast-forward (no merge commits), re-run `npm test` **on `main`**, push `origin main`, wait for GitHub Actions CI to turn green on `main` (`wait_for_ci.py`), and only delete the feature branch after local tests and GitHub Actions are both green.
 
 ## Refactor Before Patching
 

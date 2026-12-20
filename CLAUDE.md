@@ -90,7 +90,9 @@ Every feature or behavioral change follows this end-to-end lifecycle from branch
    - Run all tests (`npm test`) on the rebased feature branch
    - Fast-forward `main` (`git checkout main`, then `git merge --ff-only feat/<short-name>`)
    - **Re-run all tests (`npm test`) on `main` after fast-forwarding** to ensure everything passes on `main`
-   - Push `main` (`git push origin main`, standalone command) and **only after all tests pass and `main` is pushed**, delete `feat/<short-name>` locally and on `origin`.
+   - Push `main` (`git push origin main`, standalone command)
+   - **Wait for GitHub Actions CI to turn green on `main`** (`python3 .agents/skills/rebase-main/scripts/wait_for_ci.py --repo tonylc/finance-tracker`)
+   - **Only after local tests pass, `main` is pushed, and GitHub Actions is green**, delete `feat/<short-name>` locally and on `origin`.
    - Delete the merged feature branch locally and on GitHub (`git branch -d feat/<short-name> && git push origin --delete feat/<short-name>`).
 
 ## Memory
