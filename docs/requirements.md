@@ -1,0 +1,35 @@
+# Finance Tracker — Product Requirements
+
+A lightweight, client-side personal finance tracker (single-file HTML/JS, no backend required) with local persistence in `localStorage`.
+
+## Core Views & Features
+
+### 1. Load
+- **CSV Import**: Import transaction CSVs for configured accounts with validation and duplicate detection.
+- **Uncategorized Notice**: Flag imported transactions that are missing a category.
+- **Per-Account Export**: Export a single account's transactions as CSV.
+- **Transaction Persistence**: Persist loaded transactions across browser reloads in `localStorage`.
+- **All-Transactions CSV Backup**: Export and re-import all transactions across accounts as a single CSV file.
+
+### 2. Budget
+- **Empty State**: Show a clear empty state when no transactions are loaded.
+- **Date Range Filter & Month Navigation**: Filter spending by month presets, custom date ranges, and keyboard left/right month stepping.
+- **Account Filter**: Toggle or isolate individual accounts via filter chips when multiple accounts are loaded.
+- **Transaction Search**: Search transactions by description or `fix` flag, keeping banner totals and charts in sync.
+- **Bar Chart & Banner**: Visualize spending by category with grand totals and automatic exclusion of `Transfer` categories.
+- **Category Drill-Down**: Click any category bar to inspect matching transactions, search within the category, and navigate back.
+- **Transaction List & Pagination**: Browse and paginate the full filtered transaction list.
+- **Uncategorized Warning**: Warn when the active period contains uncategorized transactions.
+
+### 3. Categorize
+- **CSV Import & Quoted Field Parsing**: Import raw bank/card CSVs using each account's configured column mapping (including quoted fields and inner quotes).
+- **Auto-Categorize by Payee Rules**: Pre-populate categories for uncategorized rows matching configured payee regex rules.
+- **Category Assignment & Fix Flag**: Assign categories per row and flag rows needing follow-up.
+- **Keyboard Workflow**: Fast keyboard row navigation and single-key category cycling.
+- **Multi-Select & Bulk Assignment**: Toggle multi-select, select all/individual rows, and bulk-assign categories.
+- **Export & Merge**: Validate all rows are categorized, export categorized CSV, and merge categorized rows directly into the Load store.
+
+### 4. Settings
+- **Account Profiles**: Add, edit, and delete account profiles with `last4` validation, account type (`credit` / `bank`), column format validation, and optional amount sign inversion (`-amount`).
+- **Payee Auto-Categorize Rules**: Manage regex rules per category, export/import rules JSON, and discover candidate rules from existing categorized transactions.
+- **Settings & Full Backup Export/Import**: Export/import settings-only JSON or full backups (accounts + payee rules + transactions).

@@ -28,9 +28,6 @@ jobs:
       - name: Finance Tracker — Playwright E2E tests
         run: npm run test:e2e
 
-      - name: Finance Tracker — Design/test coverage check
-        run: npm run test:coverage
-
       - name: Investment Tracker — Unit tests
         run: npm run test:investment:unit
 

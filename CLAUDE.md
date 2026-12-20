@@ -65,23 +65,23 @@ Every feature or behavioral change follows this end-to-end lifecycle from branch
    ```
    *(If continuing an existing feature branch, rebase onto `origin/main` first: `git fetch origin main && git rebase origin/main`.)*
 2. **Plan with Test Specifications (BDD Phase 1 — before writing code):**
-   - Present a written plan containing exact **Unit tests**, **E2E tests**, and **Design Doc changes** (`docs/design.md`).
+   - Present a written plan containing exact **Unit tests**, **E2E tests**, and any brief product requirement updates for `docs/requirements.md`.
    - **Stop and wait for explicit user approval** before editing any files.
 3. **Implement with TDD/BDD (BDD Phase 2 — after approval):**
-   - Update `docs/design.md` with the approved design changes.
+   - Update `docs/requirements.md` if adding or changing a product feature.
    - Add the approved unit tests and Playwright E2E tests and confirm the new tests fail.
    - Implement the feature (keep any pure refactor in a separate commit before the feature commit).
-   - If implementation diverges from the plan, update `docs/design.md` and tests to match.
+   - If implementation diverges from the plan, update `docs/requirements.md` and tests to match.
 4. **Run ALL test suites locally before committing or pushing:**
    ```bash
    npm test
    ```
-   Runs all 5 suites across both apps: Finance Tracker unit + Playwright E2E + `check-coverage.js`, and Investment Tracker unit + Playwright E2E. **Never commit, push, open a PR, or merge with a failing test.**
+   Runs all 4 suites across both apps: Finance Tracker unit + Playwright E2E, and Investment Tracker unit + Playwright E2E. **Never commit, push, open a PR, or merge with a failing test.**
 5. **Stage on GitHub for testing & CI:**
    ```bash
    git push -u origin feat/<short-name>
    ```
-   - GitHub Actions (`.github/workflows/tests.yml`) automatically runs all 5 test suites on every push and pull request.
+   - GitHub Actions (`.github/workflows/tests.yml`) automatically runs all 4 test suites on every push and pull request.
    - Test and verify the feature on the staged branch before merging.
 6. **Merge back to `main` only after user confirmation:**
    Once the user confirms everything works as expected and CI is green:
@@ -104,7 +104,7 @@ When asked to implement a feature or fix, produce a written plan that includes a
 - **Unit tests:** `suite()`/`test()`/`assert()` blocks for `tests.html`
 - **E2E tests:** `test.describe()`/`test()` blocks for the appropriate `e2e/*.spec.js` file
 
-Also include a **"Design Doc Changes"** section showing exactly what will be added, changed, or removed in `docs/design.md` — new `#### Feature Name` headings, updated engineering specs, revised data shapes, etc.
+Also include a **"Requirements Changes"** section if adding or modifying user-facing behavior in `docs/requirements.md` (keep it brief — basic feature/product requirements only).
 
 Use descriptive test names that read like behavior specs:
 - `'given <context>, when <action>, <expected result>'`
@@ -142,7 +142,7 @@ test.describe('Feature Name', () => {
 
 Once the user approves, proceed in this strict order:
 
-1. **Update `docs/design.md`** with the approved changes from the "Design Doc Changes" section.
+1. **Update `docs/requirements.md`** (if adding or changing a user-facing feature).
 
 2. **Write both sets of failing tests.**
    - Add the approved `suite()`/`test()` blocks to `tests.html` in the matching section (see **Testing Pyramid** below for structure). Use the existing comment separator style (`// ── SuiteName ──...`).
@@ -151,9 +151,9 @@ Once the user approves, proceed in this strict order:
 
 3. **Implement the source code.** Make the changes to `index.html` needed to make the new tests pass.
 
-4. **Verify all tests pass.** Run `/tests` and confirm both suites are green before committing.
+4. **Verify all tests pass.** Run `npm test` (`/tests`) and confirm all suites are green before committing.
 
-5. **If implementation required changes** from the approved plan (different function signature, new data field, revised behaviour), go back and update `docs/design.md` and the tests to match before committing.
+5. **If implementation required changes** from the approved plan (different function signature, new data field, revised behaviour), go back and update `docs/requirements.md` (if user-facing) and the tests to match before committing.
 
 ### Scope
 
@@ -166,7 +166,7 @@ Apply this workflow for:
 
 **Unit tests** (`tests.html`) exhaustively cover all behaviors, edge cases, and error conditions for every library function in `__financeLib`. If a behavior can be exercised through a pure function, it belongs here.
 
-**E2E tests** (`e2e/*.spec.js`) verify UI wiring — not behavior. For each `#### Feature Name` in design.md, the E2E suite needs:
+**E2E tests** (`e2e/*.spec.js`) verify UI wiring — not behavior. For each user-facing feature, the E2E suite needs:
 - **One success path** showing the feature works end-to-end through the browser
 - **One error path** per distinct error *presentation* (different UI feedback = distinct)
 
@@ -176,49 +176,30 @@ Do **not** repeat in E2E what unit tests already prove. If `buildHeaderMap` unit
 
 ### `tests.html` structure
 
-Organized to mirror design.md. View-specific suites go under their view heading; suites shared across views cluster under a "Shared" heading:
+View-specific suites go under their view heading; suites shared across views cluster under a "Shared" heading:
 
 ```
-§2.2 Budget           — filterByMonth, aggregateByCategory, totalSpend, getMonthList
-§2.3 Categorize       — cycleCategoryByKey, validateExport
-§2.5 Settings         — isValidLast4, formatAccountKey, exportAccountsJSON, importAccountsJSON
-Shared — Import Pipeline  (§2.1 Load · §2.3 Categorize · §2.5 Settings)
+Budget                — filterByMonth, aggregateByCategory, totalSpend, getMonthList
+Categorize            — cycleCategoryByKey, validateExport
+Settings              — isValidLast4, formatAccountKey, exportAccountsJSON, importAccountsJSON
+Shared — Import Pipeline
                       — parseCSV, buildHeaderMap, validateImport, parseTransaction,
                         deduplicateTransactions
-Shared — Search & Sort    (§2.2 Budget · §2.3 Categorize)
+Shared — Search & Sort
                       — sortByDateDesc, sortByDateAsc, filterBySearch
-Shared — Export           (§2.1 Load · §2.3 Categorize)
-                      — toCSV
+Shared — Export       — toCSV
 ```
 
 When adding tests for a new feature, insert the suite in the matching section.
-
-### Naming Conventions
-
-| Layer | Convention | Enforced by |
-|---|---|---|
-| E2E `test.describe` label | Must exactly match the `#### Feature Name` heading in the mapped design.md section | `check-coverage.js` — bidirectional |
-| Unit `suite()` name | Must exactly match a function name listed in design.md `## 4. Library Functions` | `check-coverage.js` — suite→design only |
-| `tests.html` section banner | `// ══ §X.Y Name ══` matching the `### X.Y Name` heading | Convention only (not enforced) |
 
 ## Commit Discipline
 
 Pure refactors must always land in a **separate commit** before feature changes. Never mix a refactor with a feature in the same commit.
 
-**Before every commit, push, PR, or merge:** Run `/tests` (`npm test`) and confirm **all** unit tests, Playwright E2E tests, and coverage checks pass for both `finance-tracker` and `investment-tracker`. Never commit, push, or merge with a failing test suite.
+**Before every commit, push, PR, or merge:** Run `/tests` (`npm test`) and confirm **all** unit tests and Playwright E2E tests pass for both `finance-tracker` and `investment-tracker`. Never commit, push, or merge with a failing test suite.
 
 ## E2E Testing — Playwright
 
-E2E tests live in `e2e/*.spec.js`. Each `test.describe` label uses a plain feature name (no numbers) matching the `#### Feature Name` sub-heading in the corresponding `docs/design.md` section:
+E2E tests live in `e2e/*.spec.js` (and `investment-tracker/e2e/*.spec.js`), organized by view (`load.spec.js`, `budget.spec.js`, `categorize.spec.js`, `settings.spec.js`). Use plain feature names for `test.describe` blocks.
 
-| Spec file | design.md section |
-|-----------|-------------------|
-| `load.spec.js` | `### 2.1 Load` |
-| `budget.spec.js` | `### 2.2 Budget` |
-| `categorize.spec.js` | `### 2.3 Categorize` |
-| `settings.spec.js` | `### 2.5 Settings` |
-
-**When adding or changing a feature, add/update both the `#### Feature Name` heading in `docs/design.md` and the matching `test.describe` block in the spec file in the same commit.**
-
-Run coverage check: `node e2e/check-coverage.js`
-Run all tests: `/tests`
+Run all tests: `npm test` (or `/tests`)
