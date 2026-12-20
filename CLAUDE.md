@@ -59,11 +59,12 @@ Displaying workflow_orchestration.md.
 
 Every feature or behavioral change follows this end-to-end lifecycle from branch creation to `main`:
 
-1. **Create a feature branch from latest `origin/main`:**
+1. **Create a feature branch from latest `origin/main`** using one of the 3 fixed reusable branch slots (`feat/work-1`, `feat/work-2`, `feat/work-3`) so `git push` permissions stay auto-approved (invoke the `start-feature` skill):
    ```bash
-   git fetch origin main && git checkout -b feat/<short-name> origin/main
+   git fetch origin main
+   git checkout -b feat/work-1 origin/main
    ```
-   *(If continuing an existing feature branch, rebase onto `origin/main` first: `git fetch origin main && git rebase origin/main`.)*
+   *(Pick the lowest unused slot: `feat/work-1`, `feat/work-2`, or `feat/work-3`. If continuing an existing slot, rebase onto `origin/main` first: `git fetch origin main` then `git rebase origin/main`.)*
 2. **Plan with Test Specifications (BDD Phase 1 — before writing code):**
    - Present a written plan containing exact **Unit tests**, **E2E tests**, and any brief product requirement updates for `docs/requirements.md`.
    - **Stop and wait for explicit user approval** before editing any files.
@@ -77,17 +78,17 @@ Every feature or behavioral change follows this end-to-end lifecycle from branch
    npm test
    ```
    Runs all 4 suites across both apps: Finance Tracker unit + Playwright E2E, and Investment Tracker unit + Playwright E2E. **Never commit, push, open a PR, or merge with a failing test.**
-5. **Stage on GitHub for testing & CI:**
+5. **Stage on GitHub for testing & CI** (run `git push` as its own standalone command, not chained with `&&`):
    ```bash
-   git push -u origin feat/<short-name>
+   git push -u origin feat/work-1
    ```
    - GitHub Actions (`.github/workflows/tests.yml`) automatically runs all 4 test suites on every push and pull request.
    - Test and verify the feature on the staged branch before merging.
-6. **Merge back to `main` only after user confirmation:**
+6. **Merge back to `main` only after user confirmation** (invoke the `merge-main` skill):
    Once the user confirms everything works as expected and CI is green:
-   - Rebase onto latest `origin/main`: `git fetch origin main && git rebase origin/main`
+   - Fetch and rebase onto latest `origin/main`
    - Re-run all tests (`npm test`)
-   - Fast-forward `main` and push (`git checkout main && git merge --ff-only feat/<short-name> && git push origin main`), or merge via GitHub Pull Request after CI passes.
+   - Fast-forward `main`, push `git push origin main` (standalone command), and delete the slot branch both locally and on `origin` so the slot is free for reuse.
    - Delete the merged feature branch locally and on GitHub (`git branch -d feat/<short-name> && git push origin --delete feat/<short-name>`).
 
 ## Memory
