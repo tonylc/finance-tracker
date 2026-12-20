@@ -28,7 +28,7 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 - **Category Assignment & Fix Flag**: Assign categories per row and flag rows needing follow-up.
 - **Keyboard Workflow**: Fast keyboard row navigation and single-key category cycling.
 - **Multi-Select & Bulk Assignment**: Toggle multi-select, select all/individual rows, and bulk-assign categories.
-- **Export & Merge**: Validate all rows are categorized, export categorized CSV, and merge categorized rows directly into the Load store.
+- **Export & Merge**: Validate all rows are categorized, export categorized CSV (with Copy and Download CSV actions), and merge categorized rows directly into the Load store.
 
 ### 4. Settings
 - **Account Profiles**: Add, edit, and delete account profiles with `last4` validation, account type (`credit` / `bank`), column format validation, and optional amount sign inversion (`-amount`).

@@ -626,7 +626,10 @@
     <div class="card" id="cat-export-card" style="display:none;">
       <div class="flex-between" style="margin-bottom:10px;">
         <h3 style="margin:0;">Exported CSV</h3>
-        <button class="btn btn-sm btn-primary" id="cat-copy-btn">Copy</button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn btn-sm btn-success" id="cat-download-btn">Download CSV</button>
+          <button class="btn btn-sm btn-primary" id="cat-copy-btn">Copy</button>
+        </div>
       </div>
       <textarea id="export-output" rows="12" readonly></textarea>
     </div>
@@ -1173,6 +1176,21 @@ function toCSV(rows) {
     ].join(','));
   }
   return lines.join('\n');
+}
+
+function buildExportFilename(accountKey, rows) {
+  const slug = String(accountKey || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'transactions';
+  const dates = (rows || [])
+    .map(r => (r && typeof r.date === 'string' ? r.date.trim() : ''))
+    .filter(Boolean)
+    .sort();
+  if (dates.length === 0) return `${slug}.csv`;
+  const minDate = dates[0];
+  const maxDate = dates[dates.length - 1];
+  return minDate === maxDate ? `${slug}-${minDate}.csv` : `${slug}-${minDate}_to_${maxDate}.csv`;
 }
 
 const ALL_TX_EXPECTED_HEADERS = ['account', 'date', 'description', 'amount', 'category', 'fix'];
@@ -1850,6 +1868,20 @@ document.getElementById('cat-copy-btn').addEventListener('click', () => {
   ta.select();
   document.execCommand('copy');
 });
+document.getElementById('cat-download-btn').addEventListener('click', () => {
+  const csv = document.getElementById('export-output').value;
+  const card = document.getElementById('cat-export-card');
+  const filename = card.dataset.filename || 'transactions.csv';
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+});
 document.getElementById('cat-acct-profile').addEventListener('change', function () {
   document.getElementById('cat-csv-section').style.display = this.value ? 'block' : 'none';
 });
@@ -2247,10 +2279,13 @@ function handleCatExport() {
   }
 
   errEl.style.display = 'none';
-  const csv = toCSV(sortByDateAsc(toExport));
+  const sorted = sortByDateAsc(toExport);
+  const csv = toCSV(sorted);
+  const exportCard = document.getElementById('cat-export-card');
+  exportCard.dataset.filename = buildExportFilename(sorted[0]?.accountKey, sorted);
   document.getElementById('export-output').value = csv;
-  document.getElementById('cat-export-card').style.display = 'block';
-  document.getElementById('cat-export-card').scrollIntoView({ behavior: 'smooth' });
+  exportCard.style.display = 'block';
+  exportCard.scrollIntoView({ behavior: 'smooth' });
 }
 
 function handleCatMerge() {
@@ -2260,8 +2295,9 @@ function handleCatMerge() {
   const mergedCount = result.mergedCount;
   const skippedDuplicates = result.skippedDuplicates || 0;
   // Surface the exportable CSV of the merged (non-duplicate) rows before the session is cleared,
-  // so the export option (and Copy button) survives the merge.
-  const csv = toCSV(sortByDateAsc(state.catSession.filter(r => !r.isDuplicate)));
+  // so the export option (and Copy/Download buttons) survives the merge.
+  const mergedRows = sortByDateAsc(state.catSession.filter(r => !r.isDuplicate));
+  const csv = toCSV(mergedRows);
 
   state.transactions = result.transactions;
   if (!state.accounts.find(a => a.key === result.accountKey)) {
@@ -2277,8 +2313,10 @@ function handleCatMerge() {
   document.getElementById('cat-csv').value = '';
 
   // Keep the CSV export available as a receipt of what was merged
+  const exportCard = document.getElementById('cat-export-card');
+  exportCard.dataset.filename = buildExportFilename(result.accountKey, mergedRows);
   document.getElementById('export-output').value = csv;
-  document.getElementById('cat-export-card').style.display = 'block';
+  exportCard.style.display = 'block';
 
   const msg = document.getElementById('cat-import-errors');
   msg.className = 'alert alert-success';
@@ -2934,7 +2972,7 @@ function importBackupJSON(jsonString) {
 window.__financeLib = {
   parseCSV, parseCSVLine, formatAccountKey, validateImport, buildHeaderMap,
   parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
-  totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
+  totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
   exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,
   normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
   CAT_LIST, ALL_SUBS, VALID_CATS, SUB_TO_PARENT,

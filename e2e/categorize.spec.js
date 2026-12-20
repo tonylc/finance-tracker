@@ -263,6 +263,29 @@ test.describe('Export Success', () => {
   });
 });
 
+test.describe('Export Download', () => {
+  test('given exported CSV on categorize page, clicking Download CSV triggers a .csv file download matching the exported output', async ({ page }) => {
+    const fs = require('fs');
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await catImport(page, '2024-03-20,Whole Foods,,-87.32\n2024-03-15,Coffee Roasters,,-4.50');
+    await page.selectOption('#cat-tbody tr[data-idx="0"] select', 'Groceries');
+    await page.selectOption('#cat-tbody tr[data-idx="1"] select', 'Coffee / Bakery');
+    await page.click('#cat-export-btn');
+    await expect(page.locator('#cat-export-card')).toBeVisible();
+
+    const expectedCsv = await page.locator('#export-output').inputValue();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#cat-download-btn'),
+    ]);
+
+    expect(download.suggestedFilename()).toBe('chase-1234-2024-03-15_to_2024-03-20.csv');
+    const downloadPath = await download.path();
+    expect(fs.readFileSync(downloadPath, 'utf8')).toBe(expectedCsv);
+  });
+});
+
 
 test.describe('Quoted Field Parsing', () => {
   test('given description with unescaped inner quotes, amount and description parse correctly', async ({ page }) => {
