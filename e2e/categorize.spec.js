@@ -354,3 +354,61 @@ test.describe('Auto-Categorize by Payee Rules', () => {
     await expect(page.locator('#cat-tbody tr[data-idx="1"] select')).toHaveValue('Coffee / Bakery');
   });
 });
+
+test.describe('Duplicate Highlighting & Skipping', () => {
+  test('highlights already-stored transactions as duplicates and skips them on merge and export', async ({ page }) => {
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.evaluate(() => {
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'stored-1', accountKey: 'Chase *1234', date: '2026-01-10', description: 'Coffee Roasters', amount: -4.50, category: 'Coffee / Bakery', fix: false },
+      ]));
+    });
+    await page.reload();
+
+    // Import 1 duplicate + 1 new transaction (sorted date desc: row 0 = new, row 1 = duplicate)
+    await catImport(page, '2026-01-11,Whole Foods,,-87.32\n2026-01-10,Coffee Roasters,,-4.50');
+
+    // Duplicate row is highlighted with badge and has no category dropdown
+    const dupRow = page.locator('#cat-tbody tr[data-idx="1"]');
+    await expect(dupRow).toHaveClass(/row-duplicate/);
+    await expect(dupRow.locator('.badge-dup')).toContainText('Duplicate');
+    await expect(dupRow.locator('select')).toHaveCount(0);
+    await expect(page.locator('#cat-progress')).toContainText('0 / 1 categorized');
+    await expect(page.locator('#cat-progress')).toContainText('1 duplicate skipped');
+
+    // Categorize only the new row → Merge button becomes visible
+    await page.locator('#cat-tbody tr[data-idx="0"] select').selectOption('Groceries');
+    await expect(page.locator('#cat-merge-btn')).toBeVisible();
+    await page.click('#cat-merge-btn');
+
+    // Success message notes 1 merged and 1 duplicate skipped; exported CSV has only the new row
+    await expect(page.locator('#cat-import-errors')).toContainText('1 duplicate skipped');
+    const csv = await page.locator('#export-output').inputValue();
+    expect(csv).toContain('Whole Foods');
+    expect(csv).not.toContain('Coffee Roasters');
+
+    // Store now has 2 total transactions (original + new, no duplicate added)
+    await page.click('[data-view="load"]');
+    await expect(page.locator('#total-tx-count')).toHaveText('2');
+  });
+
+  test('when all imported rows are duplicates, merge button stays hidden and export shows notice', async ({ page }) => {
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.evaluate(() => {
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'stored-1', accountKey: 'Chase *1234', date: '2026-01-10', description: 'Coffee Roasters', amount: -4.50, category: 'Coffee / Bakery', fix: false },
+      ]));
+    });
+    await page.reload();
+
+    await catImport(page, '2026-01-10,Coffee Roasters,,-4.50');
+
+    await expect(page.locator('#cat-tbody tr[data-idx="0"]')).toHaveClass(/row-duplicate/);
+    await expect(page.locator('#cat-merge-btn')).toBeHidden();
+    await page.click('#cat-export-btn');
+    await expect(page.locator('#cat-export-error')).toBeVisible();
+    await expect(page.locator('#cat-export-error')).toContainText('duplicate');
+  });
+});

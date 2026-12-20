@@ -320,6 +320,9 @@
   table.multi-select-active .td-check { display: table-cell; }
   tr.row-selected td { background: #e8eaf6 !important; }
   tr.row-focused td { background: #ede7f6 !important; box-shadow: inset 3px 0 0 #7c4dff; }
+  tr.row-duplicate td { background: #fff8e1 !important; color: #795548; }
+  tr.row-duplicate td:first-child { box-shadow: inset 3px 0 0 #ffb300; }
+  .badge-dup { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; background: #ffe082; color: #5d4037; }
   #cat-multiselect-btn { background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 12px; color: #555; }
   #cat-multiselect-btn.active { background: #e8eaf6; border-color: #5c6bc0; color: #3949ab; font-weight: 600; }
 
@@ -1056,6 +1059,14 @@ function deduplicateTransactions(existing, incoming) {
   return result;
 }
 
+function flagDuplicateTransactions(existing, incoming) {
+  const keys = new Set(existing.map(t => `${t.accountKey}|${t.date}|${t.description}|${t.amount}`));
+  return incoming.map(t => {
+    const k = `${t.accountKey}|${t.date}|${t.description}|${t.amount}`;
+    return { ...t, isDuplicate: keys.has(k) };
+  });
+}
+
 function filterByMonth(transactions, year, month) {
   // month is 1-based (1=January, 12=December)
   return transactions.filter(t => {
@@ -1117,6 +1128,7 @@ function cycleCategoryByKey(currentValue, key, subcategories) {
 function validateExport(rows) {
   const invalidRows = [];
   rows.forEach((r, i) => {
+    if (r.isDuplicate) return;
     if (!r.category || !r.category.trim()) invalidRows.push(i);
   });
   return { valid: invalidRows.length === 0, invalidRows };
@@ -1129,10 +1141,20 @@ function validateExport(rows) {
 function mergeCategorizedSession(existing, catSession) {
   if (!Array.isArray(catSession) || catSession.length === 0)
     return { ok: false, reason: 'empty' };
-  const check = validateExport(catSession);
+  const toMerge = catSession.filter(r => !r.isDuplicate);
+  if (toMerge.length === 0)
+    return { ok: false, reason: 'all_duplicates' };
+  const check = validateExport(toMerge);
   if (!check.valid)
     return { ok: false, reason: 'uncategorized', invalidRows: check.invalidRows };
-  return { ok: true, transactions: [...existing, ...catSession], accountKey: catSession[0].accountKey };
+  const cleaned = toMerge.map(({ isDuplicate, ...rest }) => rest);
+  return {
+    ok: true,
+    transactions: [...existing, ...cleaned],
+    mergedCount: cleaned.length,
+    skippedDuplicates: catSession.length - cleaned.length,
+    accountKey: cleaned[0].accountKey,
+  };
 }
 
 function toCSV(rows) {
@@ -1872,7 +1894,8 @@ function handleCatImport() {
 
   const accountKey = formatAccountKey(account.name, account.last4);
   const parsedTxs = sortByDateDesc(dataRows.map(fields => parseTransaction(fields, headerMap, accountKey)));
-  state.catSession = applyPayeeRules(parsedTxs, state.userConfig.payeeRules || {});
+  const withPayeeRules = applyPayeeRules(parsedTxs, state.userConfig.payeeRules || {});
+  state.catSession = flagDuplicateTransactions(state.transactions, withPayeeRules);
   catAccountType = account.type || 'credit';
   selectedIdxs.clear();
   toggleMultiSelect(false);
@@ -1935,24 +1958,37 @@ function renderCatTable() {
   state.catSession.forEach((tx, i) => {
     const tr = document.createElement('tr');
     tr.dataset.idx = i;
+    if (tx.isDuplicate) tr.classList.add('row-duplicate');
     if (selectedIdxs.has(i)) tr.classList.add('row-selected');
     if (i === focusedIdx) tr.classList.add('row-focused');
 
     const hasCat = !!tx.category;
-    tr.innerHTML = `
-      <td class="td-check"><input type="checkbox" class="row-sel" data-idx="${i}" ${selectedIdxs.has(i) ? 'checked' : ''}></td>
-      <td class="td-date">${tx.date}</td>
-      <td class="td-desc" title="${tx.description.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}">${tx.description}</td>
-      <td class="td-amount ${tx.amount < 0 ? 'neg' : 'pos'}">${fmtAmount(tx.amount)}</td>
-      <td class="td-cat ${hasCat ? '' : 'cat-error'}">
-        <select data-idx="${i}">
-          ${buildCatSelectHTML(tx.category)}
-        </select>
-      </td>
-      <td class="td-fix">
-        <input type="checkbox" data-idx="${i}" data-field="fix" ${tx.fix ? 'checked' : ''}>
-      </td>
-    `;
+    const escapedDesc = tx.description.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    if (tx.isDuplicate) {
+      tr.innerHTML = `
+        <td class="td-check"><input type="checkbox" class="row-sel" data-idx="${i}" disabled></td>
+        <td class="td-date">${tx.date}</td>
+        <td class="td-desc" title="${escapedDesc}">${tx.description}</td>
+        <td class="td-amount ${tx.amount < 0 ? 'neg' : 'pos'}">${fmtAmount(tx.amount)}</td>
+        <td class="td-cat"><span class="badge-dup">Duplicate — skipped</span></td>
+        <td class="td-fix"><input type="checkbox" data-idx="${i}" data-field="fix" disabled></td>
+      `;
+    } else {
+      tr.innerHTML = `
+        <td class="td-check"><input type="checkbox" class="row-sel" data-idx="${i}" ${selectedIdxs.has(i) ? 'checked' : ''}></td>
+        <td class="td-date">${tx.date}</td>
+        <td class="td-desc" title="${escapedDesc}">${tx.description}</td>
+        <td class="td-amount ${tx.amount < 0 ? 'neg' : 'pos'}">${fmtAmount(tx.amount)}</td>
+        <td class="td-cat ${hasCat ? '' : 'cat-error'}">
+          <select data-idx="${i}">
+            ${buildCatSelectHTML(tx.category)}
+          </select>
+        </td>
+        <td class="td-fix">
+          <input type="checkbox" data-idx="${i}" data-field="fix" ${tx.fix ? 'checked' : ''}>
+        </td>
+      `;
+    }
     tbody.appendChild(tr);
     tr.addEventListener('mouseenter', () => {
       const active = document.activeElement;
@@ -2016,12 +2052,15 @@ function renderCatTable() {
 }
 
 function updateCatProgress() {
-  const total = state.catSession.length;
-  const done = state.catSession.filter(t => t.category).length;
-  document.getElementById('cat-progress').textContent = `${done} / ${total} categorized`;
+  const newRows = state.catSession.filter(t => !t.isDuplicate);
+  const dupCount = state.catSession.length - newRows.length;
+  const total = newRows.length;
+  const done = newRows.filter(t => t.category).length;
+  const dupSuffix = dupCount > 0 ? ` · ${dupCount} duplicate${dupCount === 1 ? '' : 's'} skipped` : '';
+  document.getElementById('cat-progress').textContent = `${done} / ${total} categorized${dupSuffix}`;
   document.getElementById('cat-export-btn').disabled = false;
   document.getElementById('cat-export-error').style.display = 'none';
-  // Merge to Account is offered only when every row is categorized
+  // Merge to Account is offered only when there is at least one new row and every new row is categorized
   document.getElementById('cat-merge-btn').style.display = (total > 0 && done === total) ? '' : 'none';
 }
 
@@ -2030,7 +2069,8 @@ function updateBulkBar() {
   const n = selectedIdxs.size;
   bar.classList.toggle('visible', n > 0);
   document.getElementById('cat-bulk-count').textContent = `${n} selected`;
-  const allSel = state.catSession.length > 0 && n === state.catSession.length;
+  const selectableCount = state.catSession.filter(t => !t.isDuplicate).length;
+  const allSel = selectableCount > 0 && n === selectableCount;
   const selAll = document.getElementById('cat-select-all');
   if (selAll) selAll.checked = allSel;
 }
@@ -2061,7 +2101,7 @@ document.getElementById('cat-multiselect-btn').addEventListener('click', () => {
 
 document.getElementById('cat-select-all').addEventListener('change', e => {
   if (e.target.checked) {
-    state.catSession.forEach((_, i) => selectedIdxs.add(i));
+    state.catSession.forEach((tx, i) => { if (!tx.isDuplicate) selectedIdxs.add(i); });
   } else {
     selectedIdxs.clear();
   }
@@ -2144,7 +2184,7 @@ document.addEventListener('keydown', e => {
     }
   } else if (e.key === 'x') {
     if (!multiSelectMode) return;
-    if (focusedIdx < 0) return;
+    if (focusedIdx < 0 || state.catSession[focusedIdx]?.isDuplicate) return;
     e.preventDefault();
     const tbody = document.getElementById('cat-tbody');
     const row = tbody?.querySelector(`tr[data-idx="${focusedIdx}"]`);
@@ -2178,8 +2218,16 @@ document.addEventListener('keydown', e => {
 });
 
 function handleCatExport() {
-  const validation = validateExport(state.catSession);
   const errEl = document.getElementById('cat-export-error');
+  const toExport = state.catSession.filter(r => !r.isDuplicate);
+  if (toExport.length === 0) {
+    errEl.className = 'alert alert-error';
+    errEl.innerHTML = '<strong>Nothing to export:</strong> All imported rows are duplicates of already-stored transactions.';
+    errEl.style.display = 'block';
+    return;
+  }
+
+  const validation = validateExport(state.catSession);
 
   if (!validation.valid) {
     const rowNums = validation.invalidRows.map(i => i + 1).join(', ');
@@ -2191,7 +2239,7 @@ function handleCatExport() {
     document.querySelectorAll('#cat-tbody tr').forEach(tr => {
       const idx = parseInt(tr.dataset.idx);
       const sel = tr.querySelector('select');
-      if (validation.invalidRows.includes(idx)) {
+      if (sel && validation.invalidRows.includes(idx)) {
         sel.closest('td').classList.add('cat-error');
       }
     });
@@ -2199,7 +2247,7 @@ function handleCatExport() {
   }
 
   errEl.style.display = 'none';
-  const csv = toCSV(sortByDateAsc(state.catSession));
+  const csv = toCSV(sortByDateAsc(toExport));
   document.getElementById('export-output').value = csv;
   document.getElementById('cat-export-card').style.display = 'block';
   document.getElementById('cat-export-card').scrollIntoView({ behavior: 'smooth' });
@@ -2209,16 +2257,18 @@ function handleCatMerge() {
   const result = mergeCategorizedSession(state.transactions, state.catSession);
   if (!result.ok) return; // guard lives in mergeCategorizedSession; session kept for review
 
-  const count = state.catSession.length;
-  // Surface the exportable CSV of the merged rows before the session is cleared,
+  const mergedCount = result.mergedCount;
+  const skippedDuplicates = result.skippedDuplicates || 0;
+  // Surface the exportable CSV of the merged (non-duplicate) rows before the session is cleared,
   // so the export option (and Copy button) survives the merge.
-  const csv = toCSV(sortByDateAsc(state.catSession));
+  const csv = toCSV(sortByDateAsc(state.catSession.filter(r => !r.isDuplicate)));
 
   state.transactions = result.transactions;
   if (!state.accounts.find(a => a.key === result.accountKey)) {
     state.accounts.push({ key: result.accountKey });
   }
   saveTransactions();
+  renderLoadSummary();
 
   // Reset the session so it cannot be merged twice
   state.catSession = [];
@@ -2232,7 +2282,8 @@ function handleCatMerge() {
 
   const msg = document.getElementById('cat-import-errors');
   msg.className = 'alert alert-success';
-  msg.innerHTML = `Merged <strong>${count}</strong> transaction(s) into <strong>${result.accountKey}</strong>. View them in Load or Budget.`;
+  const dupNote = skippedDuplicates > 0 ? ` (${skippedDuplicates} duplicate${skippedDuplicates === 1 ? '' : 's'} skipped)` : '';
+  msg.innerHTML = `Merged <strong>${mergedCount}</strong> transaction(s) into <strong>${result.accountKey}</strong>${dupNote}. View them in Load or Budget.`;
   msg.style.display = 'block';
 }
 
@@ -2882,7 +2933,7 @@ function importBackupJSON(jsonString) {
 
 window.__financeLib = {
   parseCSV, parseCSVLine, formatAccountKey, validateImport, buildHeaderMap,
-  parseTransaction, deduplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
+  parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
   totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
   exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,
   normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,

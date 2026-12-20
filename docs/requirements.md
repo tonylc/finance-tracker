@@ -23,6 +23,7 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 
 ### 3. Categorize
 - **CSV Import & Quoted Field Parsing**: Import raw bank/card CSVs using each account's configured column mapping (including quoted fields and inner quotes).
+- **Duplicate Highlighting & Skipping**: Automatically detect incoming rows that match already-stored transactions (`accountKey`, `date`, `description`, `amount`), highlight them in the review table with a `Duplicate — skipped` badge, require no categorization, and exclude them from CSV export and Merge to Account.
 - **Auto-Categorize by Payee Rules**: Pre-populate categories for uncategorized rows matching configured payee regex rules.
 - **Category Assignment & Fix Flag**: Assign categories per row and flag rows needing follow-up.
 - **Keyboard Workflow**: Fast keyboard row navigation and single-key category cycling.

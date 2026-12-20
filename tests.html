@@ -83,7 +83,7 @@ function runTests() {
   }
   const {
     parseCSV, formatAccountKey, validateImport, buildHeaderMap,
-    parseTransaction, deduplicateTransactions, filterByMonth, filterByDateRange, filterByAccount,
+    parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount,
     aggregateByCategory, totalSpend, cycleCategoryByKey, nextAccountFilter,
     validateExport, toCSV, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList, sortByDateDesc, sortByDateAsc, filterBySearch,
     exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4, ALL_SUBS, VALID_CATS,
@@ -342,6 +342,60 @@ function runTests() {
       const r = validateExport(rows);
       assert(!r.valid);
       assertEqual(r.invalidRows, [1, 3]);
+    });
+
+    test('ignores duplicate rows even when they have no category', () => {
+      const rows = [
+        { category: 'Groceries', isDuplicate: false },
+        { category: '', isDuplicate: true },
+      ];
+      const r = validateExport(rows);
+      assert(r.valid);
+      assertEqual(r.invalidRows.length, 0);
+    });
+  });
+
+  // ── flagDuplicateTransactions ────────────────────────────────────────────
+  suite('flagDuplicateTransactions', () => {
+    const existing = [
+      { id: 'e1', accountKey: 'Chase *1234', date: '2026-01-10', description: 'Coffee Roasters', amount: -4.50, category: 'Coffee / Bakery', fix: false },
+    ];
+
+    test('given an incoming row matching existing accountKey/date/description/amount, flags isDuplicate true', () => {
+      const incoming = [
+        { id: 'i1', accountKey: 'Chase *1234', date: '2026-01-10', description: 'Coffee Roasters', amount: -4.50, category: '', fix: false },
+        { id: 'i2', accountKey: 'Chase *1234', date: '2026-01-11', description: 'Whole Foods',     amount: -87.32, category: '', fix: false },
+      ];
+      const res = flagDuplicateTransactions(existing, incoming);
+      assertEqual(res.length, 2);
+      assertEqual(res[0].isDuplicate, true);
+      assertEqual(res[1].isDuplicate, false);
+    });
+
+    test('given same date/description/amount under a different accountKey, flags isDuplicate false', () => {
+      const incoming = [
+        { id: 'i1', accountKey: 'Citi *5678', date: '2026-01-10', description: 'Coffee Roasters', amount: -4.50, category: '', fix: false },
+      ];
+      const res = flagDuplicateTransactions(existing, incoming);
+      assertEqual(res[0].isDuplicate, false);
+    });
+
+    test('given two identical new rows in the same incoming CSV not in existing, flags neither as duplicate', () => {
+      const incoming = [
+        { id: 'i1', accountKey: 'Chase *1234', date: '2026-01-12', description: 'Parking', amount: -5.00, category: '', fix: false },
+        { id: 'i2', accountKey: 'Chase *1234', date: '2026-01-12', description: 'Parking', amount: -5.00, category: '', fix: false },
+      ];
+      const res = flagDuplicateTransactions(existing, incoming);
+      assertEqual(res[0].isDuplicate, false);
+      assertEqual(res[1].isDuplicate, false);
+    });
+
+    test('does not mutate existing or incoming arrays or objects', () => {
+      const incoming = [
+        { id: 'i1', accountKey: 'Chase *1234', date: '2026-01-10', description: 'Coffee Roasters', amount: -4.50, category: '', fix: false },
+      ];
+      flagDuplicateTransactions(existing, incoming);
+      assertEqual('isDuplicate' in incoming[0], false);
     });
   });
 
@@ -1091,6 +1145,28 @@ function runTests() {
     test('returns the session accountKey on success', () => {
       const r = mergeCategorizedSession(existing, categorized);
       assertEqual(r.accountKey, 'Chase *1234');
+    });
+
+    test('given a session containing duplicate rows, skips duplicates and strips isDuplicate on merge', () => {
+      const mixed = [
+        { id: 's1', accountKey: 'Chase *1234', date: '2025-01-01', description: 'Old', amount: -10, category: '', fix: false, isDuplicate: true },
+        { id: 's2', accountKey: 'Chase *1234', date: '2025-02-01', description: 'Coffee', amount: -4.5, category: 'Coffee / Bakery', fix: false, isDuplicate: false },
+      ];
+      const r = mergeCategorizedSession(existing, mixed);
+      assert(r.ok);
+      assertEqual(r.transactions.length, 2);
+      assertEqual(r.mergedCount, 1);
+      assertEqual(r.skippedDuplicates, 1);
+      assertEqual('isDuplicate' in r.transactions[1], false);
+    });
+
+    test('given a session where all rows are duplicates, returns ok:false with reason all_duplicates', () => {
+      const allDups = [
+        { id: 's1', accountKey: 'Chase *1234', date: '2025-01-01', description: 'Old', amount: -10, category: '', fix: false, isDuplicate: true },
+      ];
+      const r = mergeCategorizedSession(existing, allDups);
+      assert(!r.ok);
+      assertEqual(r.reason, 'all_duplicates');
     });
   });
 
