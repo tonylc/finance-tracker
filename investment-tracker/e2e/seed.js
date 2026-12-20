@@ -40,16 +40,20 @@ const PRICES_CSV = [
   'MSFT,415.00',
 ].join('\n');
 
-// Pre-seed localStorage with account config
+// Pre-seed localStorage with account config (once per tab; preserved across page.reload())
 async function seedAccounts(page, accounts = [VANGUARD_ACCOUNT]) {
   await page.addInitScript(accts => {
+    if (sessionStorage.getItem('__seeded_accounts')) return;
+    sessionStorage.setItem('__seeded_accounts', '1');
     localStorage.setItem('investmentTrackerConfig', JSON.stringify({ accounts: accts }));
   }, accounts);
 }
 
-// Pre-seed holdings + prices into localStorage
+// Pre-seed holdings + prices into localStorage (once per tab; preserved across page.reload())
 async function seedHoldings(page, holdings = [], currentPrices = null, networthSnapshots = []) {
   await page.addInitScript(({ h, cp, ns }) => {
+    if (sessionStorage.getItem('__seeded_holdings')) return;
+    sessionStorage.setItem('__seeded_holdings', '1');
     localStorage.setItem('investmentTrackerData', JSON.stringify({
       holdings: h,
       currentPrices: cp,
@@ -61,6 +65,8 @@ async function seedHoldings(page, holdings = [], currentPrices = null, networthS
 // Full seeded state: Vanguard account + holdings + prices
 async function seedFullState(page) {
   await page.addInitScript(() => {
+    if (sessionStorage.getItem('__seeded_full')) return;
+    sessionStorage.setItem('__seeded_full', '1');
     localStorage.setItem('investmentTrackerConfig', JSON.stringify({
       accounts: [
         { id: 'seed-vanguard-1', name: 'Vanguard', last4: '1234', inputCsvFormat: ['ticker', 'security_name', 'shares', 'cost_basis_per_share'] },

@@ -86,16 +86,20 @@ const CAT_CSV = {
   ].join('\n'),
 };
 
-// Pre-seed localStorage with account profiles before page load.
-// Call inside page.addInitScript so it runs before the app's loadConfig().
+// Pre-seed localStorage with account profiles before initial page load.
+// Guarded with sessionStorage so subsequent page.reload() calls don't overwrite in-test mutations.
 async function seedAccounts(page, accounts = [ACCOUNT]) {
   await page.addInitScript((accts) => {
+    if (sessionStorage.getItem('__seeded_accounts')) return;
+    sessionStorage.setItem('__seeded_accounts', '1');
     localStorage.setItem('financeTrackerConfig', JSON.stringify({ accounts: accts }));
   }, accounts);
 }
 
 async function seedBankAccount(page) {
   await page.addInitScript(acct => {
+    if (sessionStorage.getItem('__seeded_bank')) return;
+    sessionStorage.setItem('__seeded_bank', '1');
     const config = JSON.parse(localStorage.getItem('financeTrackerConfig') || '{"accounts":[]}');
     if (!config.accounts.find(a => a.id === acct.id)) config.accounts.push(acct);
     localStorage.setItem('financeTrackerConfig', JSON.stringify(config));
@@ -128,6 +132,8 @@ function buildCsv(n) {
 // Seed two accounts + their transactions directly into localStorage for Account Filter tests.
 async function seedMultiAccountTransactions(page) {
   await page.addInitScript(() => {
+    if (sessionStorage.getItem('__seeded_multi')) return;
+    sessionStorage.setItem('__seeded_multi', '1');
     const accounts = [
       { id: 'seed-acct-1', name: 'Chase', last4: '1234', type: 'credit', inputCsvFormat: ['date', 'description', null, 'amount'] },
       { id: 'seed-acct-2', name: 'Bank of America', last4: '5678', type: 'bank',   inputCsvFormat: ['date', 'description', null, 'amount'] },
