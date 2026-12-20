@@ -55,24 +55,39 @@ Displaying workflow_orchestration.md.
 
 
 
-## GitHub Branch & Release Workflow (`verify we good`)
+## Feature Development Workflow (End-to-End)
 
-All changes follow a branch → stage on GitHub → test → merge-to-`main` workflow:
+Every feature or behavioral change follows this end-to-end lifecycle from branch creation to `main`:
 
-1. **Start from latest `origin/main`:**
+1. **Create a feature branch from latest `origin/main`:**
    ```bash
-   git fetch origin main && git checkout -b <feature-branch> origin/main
+   git fetch origin main && git checkout -b feat/<short-name> origin/main
    ```
-   (Or if already on a feature branch, rebase onto `origin/main` first: `git fetch origin main && git rebase origin/main`.)
-2. **Run all tests before committing or pushing:**
-   Always run **every available test suite** — unit tests, Playwright E2E tests, and coverage checks for **both** `finance-tracker` and `investment-tracker` (`npm test` / `/tests`) — before committing, pushing, opening a pull request, or merging. Never commit, push, or merge with a failing test suite.
-3. **Stage on GitHub for verification:**
-   Push the feature branch to GitHub (`git push -u origin <feature-branch>`) so changes can be tested and reviewed (including CI checks on branches and pull requests).
-4. **Merge back to `main` only after confirmation:**
-   Once the user confirms everything works as expected and all tests pass:
-   - Rebase onto `origin/main` (`git fetch origin main && git rebase origin/main`)
-   - Re-run all tests (`npm test` / `/tests`)
-   - Fast-forward `main` (`git checkout main && git merge --ff-only <feature-branch>`) and push (`git push origin main`), or merge via GitHub Pull Request after CI passes.
+   *(If continuing an existing feature branch, rebase onto `origin/main` first: `git fetch origin main && git rebase origin/main`.)*
+2. **Plan with Test Specifications (BDD Phase 1 — before writing code):**
+   - Present a written plan containing exact **Unit tests**, **E2E tests**, and **Design Doc changes** (`docs/design.md`).
+   - **Stop and wait for explicit user approval** before editing any files.
+3. **Implement with TDD/BDD (BDD Phase 2 — after approval):**
+   - Update `docs/design.md` with the approved design changes.
+   - Add the approved unit tests and Playwright E2E tests and confirm the new tests fail.
+   - Implement the feature (keep any pure refactor in a separate commit before the feature commit).
+   - If implementation diverges from the plan, update `docs/design.md` and tests to match.
+4. **Run ALL test suites locally before committing or pushing:**
+   ```bash
+   npm test
+   ```
+   Runs all 5 suites across both apps: Finance Tracker unit + Playwright E2E + `check-coverage.js`, and Investment Tracker unit + Playwright E2E. **Never commit, push, open a PR, or merge with a failing test.**
+5. **Stage on GitHub for testing & CI:**
+   ```bash
+   git push -u origin feat/<short-name>
+   ```
+   - GitHub Actions (`.github/workflows/tests.yml`) automatically runs all 5 test suites on every push and pull request.
+   - Test and verify the feature on the staged branch before merging.
+6. **Merge back to `main` only after user confirmation:**
+   Once the user confirms everything works as expected and CI is green:
+   - Rebase onto latest `origin/main`: `git fetch origin main && git rebase origin/main`
+   - Re-run all tests (`npm test`)
+   - Fast-forward `main` and push (`git checkout main && git merge --ff-only feat/<short-name> && git push origin main`), or merge via GitHub Pull Request after CI passes.
 
 ## Memory
 
