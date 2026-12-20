@@ -18,6 +18,10 @@ Track basic feature/product requirements in `docs/requirements.md` (lightweight 
 
 Always report the result of `git push` explicitly. If the push to remote fails, flag it clearly to the user — a successful local commit is irrelevant if the push failed.
 
+## Auto-Push to Staging
+
+After the user approves a Phase 1 plan and all tests pass in Phase 2, automatically commit, push the feature branch, and push `HEAD` to the `staging` branch on `origin` so the user can test on staging before merging to `main`.
+
 ## Refactor Before Patching
 
 When a bug fix doesn't fully resolve the issue and a second (or third) patch is needed

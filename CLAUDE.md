@@ -155,6 +155,8 @@ Once the user approves, proceed in this strict order:
 
 5. **If implementation required changes** from the approved plan (different function signature, new data field, revised behaviour), go back and update `docs/requirements.md` (if user-facing) and the tests to match before committing.
 
+6. **Commit & push to staging for user testing.** Once all tests are green, commit the changes, push the feature branch to `origin`, and automatically update the `staging` branch (`git push origin HEAD:staging --force-with-lease`, or `git push origin HEAD:staging` if `staging` does not yet exist on `origin`) so the user can test on staging before merging to `main`. Always report the exact `git push` result explicitly.
+
 ### Scope
 
 Apply this workflow for:
