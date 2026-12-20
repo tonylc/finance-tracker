@@ -5,3 +5,4 @@ playwright-report/
 .venv/
 downloads/
 .DS_Store
+.agents/
