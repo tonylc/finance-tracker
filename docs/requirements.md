@@ -31,6 +31,6 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 - **Export & Merge**: Validate all rows are categorized, export categorized CSV (with Copy and Download CSV actions), and merge categorized rows directly into the Load store.
 
 ### 4. Settings
-- **Account Profiles**: Add, edit, and delete account profiles with `last4` validation, account type (`credit` / `bank`), column format validation, and optional amount sign inversion (`-amount`).
+- **Account Profiles**: Add, edit, and delete account profiles with `last4` validation, account type (`credit` / `bank`), column format validation, optional amount sign inversion (`-amount`), and automatic `accountKey` cascade across stored transactions when an account's name or `last4` is changed.
 - **Payee Auto-Categorize Rules**: Manage regex rules per category, export/import rules JSON, and discover candidate rules from existing categorized transactions.
 - **Settings & Full Backup Export/Import**: Export/import settings-only JSON or full backups (accounts + payee rules + transactions).

@@ -57,6 +57,35 @@ test.describe('Edit Account Profile', () => {
     await expect(page.locator('#settings-tbody')).toContainText('Updated Bank');
     await expect(page.locator('#settings-tbody')).not.toContainText('Chase');
   });
+
+  test('editing last4 cascades accountKey to stored transactions and preserves duplicate detection in Categorize', async ({ page }) => {
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.evaluate(() => {
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'stored-1', accountKey: 'Chase *1234', date: '2026-01-10', description: 'Coffee Roasters', amount: -4.50, category: 'Coffee / Bakery', fix: false },
+      ]));
+    });
+    await page.reload();
+
+    // Change last4 from 1234 to 5678 in Settings
+    await page.click('[data-view="settings"]');
+    await page.click('#settings-tbody button:not(.btn-danger)');
+    await page.fill('#sf-last4', '5678');
+    await page.click('#sf-save-btn');
+
+    // Load summary should reflect the updated accountKey
+    await page.click('[data-view="load"]');
+    await expect(page.locator('#accounts-list')).toContainText('Chase *5678');
+    await expect(page.locator('#accounts-list')).not.toContainText('Chase *1234');
+
+    // Categorize import with the updated account should still flag the stored row as a duplicate
+    await page.click('[data-view="categorize"]');
+    await page.selectOption('#cat-acct-profile', ACCOUNT.id);
+    await page.fill('#cat-csv', '2026-01-10,Coffee Roasters,,-4.50');
+    await page.click('#cat-import-btn');
+    await expect(page.locator('#cat-tbody tr[data-idx="0"]')).toHaveClass(/row-duplicate/);
+  });
 });
 
 test.describe('Last 4 Validation', () => {

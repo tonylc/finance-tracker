@@ -858,6 +858,30 @@ function formatAccountKey(name, last4) {
   return `${name.trim()} *${last4.trim()}`;
 }
 
+function renameAccountKey(transactions, accounts, oldKey, newKey) {
+  const txList = transactions || [];
+  const acctList = accounts || [];
+  if (!oldKey || !newKey || oldKey === newKey) {
+    return {
+      transactions: txList.map(t => ({ ...t })),
+      accounts: acctList.map(a => ({ ...a })),
+    };
+  }
+  const updatedTransactions = txList.map(t =>
+    t.accountKey === oldKey ? { ...t, accountKey: newKey } : { ...t }
+  );
+  const seenKeys = new Set();
+  const updatedAccounts = [];
+  for (const a of acctList) {
+    const key = a.key === oldKey ? newKey : a.key;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      updatedAccounts.push({ ...a, key });
+    }
+  }
+  return { transactions: updatedTransactions, accounts: updatedAccounts };
+}
+
 function parseCSV(raw) {
   if (!raw || !raw.trim()) return [];
   // Strip BOM
@@ -2505,7 +2529,24 @@ function saveAccountConfig() {
 
   if (editingAccountId) {
     const idx = state.userConfig.accounts.findIndex(a => a.id === editingAccountId);
-    if (idx >= 0) state.userConfig.accounts[idx] = { ...state.userConfig.accounts[idx], name, last4, type, inputCsvFormat };
+    if (idx >= 0) {
+      const prev = state.userConfig.accounts[idx];
+      const oldKey = formatAccountKey(prev.name, prev.last4);
+      const newKey = formatAccountKey(name, last4);
+      state.userConfig.accounts[idx] = { ...prev, name, last4, type, inputCsvFormat };
+      if (oldKey !== newKey) {
+        const renamed = renameAccountKey(state.transactions, state.accounts, oldKey, newKey);
+        state.transactions = renamed.transactions;
+        state.accounts = renamed.accounts;
+        if (state.catSession.length > 0) {
+          state.catSession = state.catSession.map(t =>
+            t.accountKey === oldKey ? { ...t, accountKey: newKey } : t
+          );
+        }
+        saveTransactions();
+        renderLoadSummary();
+      }
+    }
   } else {
     state.userConfig.accounts.push({ id: crypto.randomUUID(), name, last4, type, inputCsvFormat });
   }
@@ -2970,7 +3011,7 @@ function importBackupJSON(jsonString) {
 }
 
 window.__financeLib = {
-  parseCSV, parseCSVLine, formatAccountKey, validateImport, buildHeaderMap,
+  parseCSV, parseCSVLine, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
   parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
   totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
   exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,

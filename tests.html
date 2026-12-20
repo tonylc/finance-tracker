@@ -82,7 +82,7 @@ function runTests() {
     return;
   }
   const {
-    parseCSV, formatAccountKey, validateImport, buildHeaderMap,
+    parseCSV, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
     parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount,
     aggregateByCategory, totalSpend, cycleCategoryByKey, nextAccountFilter,
     validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList, sortByDateDesc, sortByDateAsc, filterBySearch,
@@ -446,6 +446,40 @@ function runTests() {
 
     test('trims whitespace', () => {
       assertEqual(formatAccountKey('  Checking  ', '  9012  '), 'Checking *9012');
+    });
+  });
+
+  // ── renameAccountKey ──────────────────────────────────────────────────────
+  suite('renameAccountKey', () => {
+    const txs = [
+      { id: '1', accountKey: 'CardA *1111', date: '2026-10-01', description: 'Coffee', amount: -5, category: 'Coffee / Bakery', fix: false },
+      { id: '2', accountKey: 'CardB *3333', date: '2026-10-02', description: 'Amazon', amount: -20, category: 'Shopping', fix: false },
+    ];
+    const accts = [{ key: 'CardA *1111' }, { key: 'CardB *3333' }];
+
+    test('given a renamed accountKey, updates matching transactions and accounts while leaving others unchanged', () => {
+      const r = renameAccountKey(txs, accts, 'CardA *1111', 'CardA *2222');
+      assertEqual(r.transactions[0].accountKey, 'CardA *2222');
+      assertEqual(r.transactions[1].accountKey, 'CardB *3333');
+      assertEqual(r.accounts.map(a => a.key), ['CardA *2222', 'CardB *3333']);
+    });
+
+    test('given newKey already exists in accounts, deduplicates account entries', () => {
+      const dupAccts = [{ key: 'CardA *1111' }, { key: 'CardA *2222' }];
+      const r = renameAccountKey(txs, dupAccts, 'CardA *1111', 'CardA *2222');
+      assertEqual(r.accounts.map(a => a.key), ['CardA *2222']);
+    });
+
+    test('given identical oldKey and newKey, returns copies without modifying keys', () => {
+      const r = renameAccountKey(txs, accts, 'CardA *1111', 'CardA *1111');
+      assertEqual(r.transactions[0].accountKey, 'CardA *1111');
+      assertEqual(r.accounts.map(a => a.key), ['CardA *1111', 'CardB *3333']);
+    });
+
+    test('does not mutate input transactions or accounts arrays', () => {
+      renameAccountKey(txs, accts, 'CardA *1111', 'CardA *2222');
+      assertEqual(txs[0].accountKey, 'CardA *1111');
+      assertEqual(accts[0].key, 'CardA *1111');
     });
   });
 
