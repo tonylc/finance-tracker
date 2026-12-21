@@ -24,7 +24,7 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 ### 3. Categorize
 - **CSV Import & Quoted Field Parsing**: Import raw bank/card CSVs using each account's configured column mapping (including quoted fields and inner quotes).
 - **Duplicate Highlighting & Skipping**: Automatically detect incoming rows that match already-stored transactions (`accountKey`, `date`, `description`, `amount`), highlight them in the review table with a `Duplicate — skipped` badge, require no categorization, and exclude them from CSV export and Merge to Account.
-- **Auto-Categorize by Payee Rules**: Pre-populate categories for uncategorized rows matching configured payee regex rules.
+- **Auto-Categorize by Payee Rules**: Pre-populate categories for uncategorized rows matching configured payee rules (case-insensitive, whitespace/tab-normalized, supporting both literal special characters like `*` and regex patterns).
 - **Category Assignment & Fix Flag**: Assign categories per row and flag rows needing follow-up.
 - **Keyboard Workflow**: Fast keyboard row navigation and single-key category cycling.
 - **Multi-Select & Bulk Assignment**: Toggle multi-select, select all/individual rows, and bulk-assign categories.
@@ -32,5 +32,5 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 
 ### 4. Settings
 - **Account Profiles**: Add, edit, and delete account profiles with `last4` validation, account type (`credit` / `bank`), column format validation, optional amount sign inversion (`-amount`), and automatic `accountKey` cascade across stored transactions when an account's name or `last4` is changed.
-- **Payee Auto-Categorize Rules**: Manage regex rules per category, export/import rules JSON, and discover candidate rules from existing categorized transactions.
+- **Payee Auto-Categorize Rules**: Manage payee rules per category (stored uppercase with case-insensitive, whitespace-normalized deduplication), export/import rules JSON, and discover candidate rules from existing categorized transactions.
 - **Settings & Full Backup Export/Import**: Export/import settings-only JSON or full backups (accounts + payee rules + transactions).

@@ -1252,6 +1252,10 @@ function runTests() {
       assertEqual(normalizePayee('BURGER JOINT STORE 1234'), 'BURGER JOINT');
       assertEqual(normalizePayee('SQ *SUNRISE BAKERY LLC'), 'SUNRISE BAKERY');
     });
+
+    test('collapses repeated spaces and tabs to a single space', () => {
+      assertEqual(normalizePayee('RESTAURANT  \t  GRILL   '), 'RESTAURANT GRILL');
+    });
   });
 
   // ── applyPayeeRules ───────────────────────────────────────────────────────
@@ -1284,6 +1288,26 @@ function runTests() {
       const result = applyPayeeRules(txs, rules);
       assertEqual(result[0].category, '');
       assert(result !== txs, 'returns new array');
+    });
+
+    test('matches patterns containing literal regex metacharacters like * case-insensitively', () => {
+      const specialRules = { 'Personal Care': ['SALON_*MAIN NAILS'] };
+      const txs = [
+        { id: '1', description: 'Salon_*Main Nails 555-0100 CA', category: '', amount: -52.50 },
+      ];
+      const result = applyPayeeRules(txs, specialRules);
+      assertEqual(result[0].category, 'Personal Care');
+    });
+
+    test('treats multiple spaces, tabs, and trailing whitespace as equivalent to a single space', () => {
+      const wsRules = { 'Restaurants': ['RESTAURANT   BISTRO  '] };
+      const txs = [
+        { id: '1', description: 'restaurant\t bistro   #42', category: '', amount: -30 },
+        { id: '2', description: 'RESTAURANT BISTRO', category: '', amount: -25 },
+      ];
+      const result = applyPayeeRules(txs, wsRules);
+      assertEqual(result[0].category, 'Restaurants');
+      assertEqual(result[1].category, 'Restaurants');
     });
   });
 
@@ -1330,6 +1354,17 @@ function runTests() {
       assertEqual(Object.keys(merged), ['Coffee / Bakery', 'Restaurants']);
       assertEqual(merged['Coffee / Bakery'], ['BEAN SHOP']);
       assertEqual(merged['Restaurants'], ['ALPHA CAFE', 'BETA DINER', 'ZETA GRILL']);
+    });
+
+    test('normalizes patterns to uppercase, collapses whitespace/tabs, and deduplicates case-insensitively', () => {
+      const existing = { 'Restaurants': ['Alpha   Cafe ', 'beta\tdiner'] };
+      const additions = [
+        { pattern: 'alpha cafe', category: 'Restaurants' },
+        { pattern: 'BETA   DINER  ', category: 'Restaurants' },
+        { pattern: '  gamma\t\tgrill  ', category: 'Restaurants' },
+      ];
+      const merged = mergePayeeRules(existing, additions);
+      assertEqual(merged['Restaurants'], ['ALPHA CAFE', 'BETA DINER', 'GAMMA GRILL']);
     });
   });
 

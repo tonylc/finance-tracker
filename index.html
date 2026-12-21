@@ -2785,16 +2785,35 @@ function importAccountsJSON(jsonString) {
   return { ok: true, accounts: parsed };
 }
 
+function normalizePayeePattern(pat) {
+  if (typeof pat !== 'string') return '';
+  return pat
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\\.|[^\\]+/g, m => (m.startsWith('\\') ? m : m.toUpperCase()));
+}
+
+function compilePayeeMatcher(pat) {
+  const norm = normalizePayeePattern(pat);
+  if (!norm) return null;
+  let re = null;
+  try {
+    re = new RegExp(norm, 'i');
+  } catch (_) {}
+  const literalUpper = norm.toUpperCase();
+  return normDescUpper => normDescUpper.includes(literalUpper) || (re !== null && re.test(normDescUpper));
+}
+
 function normalizePayee(description) {
   if (typeof description !== 'string') return '';
-  let s = description.toUpperCase().trim();
+  let s = description.replace(/\s+/g, ' ').toUpperCase().trim();
   s = s.replace(/^(?:SQ \*|TST\*\s*|SNACK\*\s*|DD \*|PY \*|PAR\*|SPO\*|UEP\*|CKE\*|FSP\*|BM \*|FP\*|SP |MEN\d+\s+)/, '');
   s = s.replace(/ - .*$/, '');
   s = s.replace(/\s+#\d+.*$/, '');
   s = s.replace(/\s+STORE\s+\d+.*$/, '');
   s = s.replace(/\s+\d{4,}.*$/, '');
   s = s.replace(/\s+LLC$/, '');
-  return s.trim();
+  return s.replace(/\s+/g, ' ').trim();
 }
 
 function applyPayeeRules(transactions, rules) {
@@ -2804,16 +2823,14 @@ function applyPayeeRules(transactions, rules) {
   for (const [cat, patterns] of Object.entries(rules)) {
     if (!Array.isArray(patterns)) continue;
     for (const pat of patterns) {
-      if (typeof pat !== 'string' || !pat.trim()) continue;
-      try {
-        compiled.push({ re: new RegExp(pat, 'i'), category: cat });
-      } catch (_) {}
+      const test = compilePayeeMatcher(pat);
+      if (test) compiled.push({ test, category: cat });
     }
   }
   return transactions.map(tx => {
     if (tx.category && tx.category.trim()) return { ...tx };
-    const desc = tx.description || '';
-    const match = compiled.find(r => r.re.test(desc));
+    const normDesc = String(tx.description || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    const match = compiled.find(r => r.test(normDesc));
     return match ? { ...tx, category: match.category } : { ...tx };
   });
 }
@@ -2838,10 +2855,8 @@ function discoverPayeeCandidates(transactions, existingRules = {}, minCount = 5)
     for (const patterns of Object.values(existingRules)) {
       if (!Array.isArray(patterns)) continue;
       for (const pat of patterns) {
-        if (typeof pat !== 'string' || !pat.trim()) continue;
-        try {
-          compiledExisting.push(new RegExp(pat, 'i'));
-        } catch (_) {}
+        const test = compilePayeeMatcher(pat);
+        if (test) compiledExisting.push(test);
       }
     }
   }
@@ -2850,7 +2865,7 @@ function discoverPayeeCandidates(transactions, existingRules = {}, minCount = 5)
   for (const [pattern, info] of groups.entries()) {
     if (info.count < minCount) continue;
     if (info.categories.size !== 1) continue;
-    if (compiledExisting.some(re => re.test(pattern))) continue;
+    if (compiledExisting.some(test => test(pattern))) continue;
     const [category] = info.categories;
     candidates.push({ pattern, category, count: info.count });
   }
@@ -2867,14 +2882,17 @@ function mergePayeeRules(existingRules = {}, additions = []) {
       if (!Array.isArray(patterns)) continue;
       if (!map.has(cat)) map.set(cat, new Set());
       const set = map.get(cat);
-      patterns.forEach(p => { if (typeof p === 'string' && p.trim()) set.add(p.trim()); });
+      patterns.forEach(p => {
+        const norm = normalizePayeePattern(p);
+        if (norm) set.add(norm);
+      });
     }
   }
   if (Array.isArray(additions)) {
     for (const item of additions) {
       if (!item || typeof item.category !== 'string' || typeof item.pattern !== 'string') continue;
       const cat = item.category.trim();
-      const pat = item.pattern.trim();
+      const pat = normalizePayeePattern(item.pattern);
       if (!cat || !pat) continue;
       if (!map.has(cat)) map.set(cat, new Set());
       map.get(cat).add(pat);
