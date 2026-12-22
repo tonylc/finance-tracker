@@ -1752,10 +1752,11 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
     if (!pos || !pos.ticker) continue;
     const t = String(pos.ticker).trim().toUpperCase();
     if (!t) continue;
-    const prev = byTicker.get(t) || { ticker: t, value: 0, costBasis: 0, hasPrice: false };
+    const prev = byTicker.get(t) || { ticker: t, value: 0, basisValue: 0, costBasis: 0, hasPrice: false };
     if (pos.value != null && isFinite(pos.value) && pos.value > 0) {
       prev.value += pos.value;
       if (pos.costBasis != null && isFinite(pos.costBasis) && pos.costBasis > 0) {
+        prev.basisValue += pos.value;
         prev.costBasis += pos.costBasis;
       }
       prev.hasPrice = true;
@@ -1788,17 +1789,19 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
         name: (p && p.name) || fallbackName || companyKey,
         cap: (p && p.cap) || null,
         directValue: 0,
+        directBasisValue: 0,
         directCostBasis: 0,
         fundValue: 0,
         totalValue: 0,
         sources: new Set(),
         directSources: new Set(),
+        directBasisSources: new Set(),
       });
     }
     return companyMap.get(companyKey);
   };
 
-  for (const { ticker, value, costBasis } of byTicker.values()) {
+  for (const { ticker, value, basisValue, costBasis } of byTicker.values()) {
     const profile = resolveTickerProfile(ticker, customProfiles, defaultProfiles);
     if (!profile) {
       unclassifiedRaw.push({ ticker, value });
@@ -1832,12 +1835,14 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
         name: (canonProf && canonProf.name) || profile.name || canonKey,
         tickers: new Set(),
         value: 0,
+        basisValue: 0,
         costBasis: 0,
       });
     }
     const wg = wrapperMap.get(canonKey);
     wg.tickers.add(ticker);
     wg.value += value;
+    wg.basisValue += basisValue;
     wg.costBasis += costBasis;
 
     const isEquity = ac === 'Equity' || ac === 'Crypto-Linked Equity';
@@ -1853,10 +1858,12 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
       const cEntry = ensureCompany(canonKey, profile.name);
       if (!cEntry.cap && profile.cap) cEntry.cap = profile.cap;
       cEntry.directValue += value;
+      cEntry.directBasisValue += basisValue;
       cEntry.directCostBasis += costBasis;
       cEntry.totalValue += value;
       cEntry.sources.add(ticker);
       cEntry.directSources.add(ticker);
+      if (costBasis > 0) cEntry.directBasisSources.add(ticker);
     } else if (profile.type === 'fund') {
       if (isEquity) {
         equityValue += value;
@@ -1919,22 +1926,26 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
 
   const companyExposures = [...companyMap.values()]
     .map(c => {
-      const hasDirectBasis = c.directValue > 0 && c.directCostBasis > 0;
-      const directGain = hasDirectBasis ? +(c.directValue - c.directCostBasis).toFixed(4) : null;
+      const hasDirectBasis = c.directBasisValue > 0 && c.directCostBasis > 0;
+      const directGain = hasDirectBasis ? +(c.directBasisValue - c.directCostBasis).toFixed(4) : null;
       const directGainPct = hasDirectBasis ? +((directGain / c.directCostBasis) * 100).toFixed(4) : null;
+      const directHasExcludedNoBasis = c.directValue - c.directBasisValue > 0.001;
       return {
         company: c.company,
         name: c.name,
         cap: c.cap || null,
         directValue: c.directValue,
+        directBasisValue: c.directBasisValue,
         directCostBasis: c.directCostBasis,
         directGain,
         directGainPct,
+        directHasExcludedNoBasis,
         fundValue: c.fundValue,
         totalValue: c.totalValue,
         pctOfPortfolio: pct(c.totalValue, totalValue),
         sources: [...c.sources].sort(),
         directSources: [...c.directSources].sort(),
+        directBasisSources: [...c.directBasisSources].sort(),
       };
     })
     .sort((a, b) => b.totalValue - a.totalValue || a.company.localeCompare(b.company));
@@ -1942,14 +1953,15 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
   const wrapperGroups = [...wrapperMap.values()]
     .filter(w => w.tickers.size >= 2)
     .map(w => {
-      const hasBasis = w.costBasis > 0;
-      const gain = hasBasis ? +(w.value - w.costBasis).toFixed(4) : null;
+      const hasBasis = w.basisValue > 0 && w.costBasis > 0;
+      const gain = hasBasis ? +(w.basisValue - w.costBasis).toFixed(4) : null;
       const gainPct = hasBasis ? +((gain / w.costBasis) * 100).toFixed(4) : null;
       return {
         canonicalKey: w.canonicalKey,
         name: w.name,
         tickers: [...w.tickers].sort(),
         value: w.value,
+        basisValue: w.basisValue,
         costBasis: w.costBasis,
         gain,
         gainPct,
@@ -2102,6 +2114,7 @@ const state = {
   hideBalances: false,
   expandedSnapshots: new Set(),
   diversityShowAllCompanies: false,
+  expandedDiversityCompanies: new Set(),
 };
 
 // ══════════════════════════════════════════════════
@@ -2756,13 +2769,20 @@ function renderDiversityView() {
       ? '<span class="div-badge div-badge-high">&ge;10%</span>'
       : (c.pctOfPortfolio >= 5 ? '<span class="div-badge div-badge-warn">&ge;5%</span>' : '');
     const widthPct = Math.min(100, c.pctOfPortfolio * 2.5);
-    const isDirectOnly = c.directValue > 0 && c.fundValue === 0;
-    const isMixed = c.directValue > 0 && c.fundValue > 0;
-    const mainCostHtml = isDirectOnly && c.directCostBasis > 0 ? fmtDisplayCurrency(c.directCostBasis, hide) : '—';
-    const mainGainHtml = isDirectOnly ? fmtGainCell(c.directGain, c.directGainPct) : '—';
+    const isDirectOnlyClean = c.directValue > 0 && c.fundValue === 0 && !c.directHasExcludedNoBasis;
+    const hasExpandableDirect = !isDirectOnlyClean && c.directCostBasis > 0 && c.directBasisValue > 0;
+    const isExpanded = hasExpandableDirect && state.expandedDiversityCompanies.has(c.company);
+    const mainCostHtml = isDirectOnlyClean && c.directCostBasis > 0 ? fmtDisplayCurrency(c.directCostBasis, hide) : '—';
+    const mainGainHtml = isDirectOnlyClean ? fmtGainCell(c.directGain, c.directGainPct) : '—';
+    const rowAttrs = hasExpandableDirect
+      ? ` style="cursor:pointer;user-select:none;" onclick="toggleDiversityCompanyRow('${escapeHtmlAttr(c.company)}')" title="Click to toggle Direct cost-basis breakdown"`
+      : '';
+    const chevronHtml = hasExpandableDirect
+      ? `<span style="display:inline-block;width:13px;color:#3949ab;">${isExpanded ? '▾' : '▸'}</span>`
+      : '';
 
-    let html = `<tr class="div-company-row${extraClass ? ' ' + extraClass : ''}">
-      <td><strong>${escapeHtmlAttr(c.company)}</strong> <span style="color:#666;font-size:12px;">${escapeHtmlAttr(c.name !== c.company ? c.name : '')}</span>${badge}</td>
+    let html = `<tr class="div-company-row${extraClass ? ' ' + extraClass : ''}"${rowAttrs}>
+      <td>${chevronHtml}<strong>${escapeHtmlAttr(c.company)}</strong> <span style="color:#666;font-size:12px;">${escapeHtmlAttr(c.name !== c.company ? c.name : '')}</span>${badge}</td>
       <td>${c.cap ? `<span class="div-cap-tag">${escapeHtmlAttr(c.cap)}</span>` : '—'}</td>
       <td class="td-num">${c.directValue > 0 ? fmtDisplayCurrency(c.directValue, hide) : '—'}</td>
       <td class="td-num">${c.fundValue > 0 ? fmtDisplayCurrency(c.fundValue, hide) : '—'}</td>
@@ -2778,16 +2798,16 @@ function renderDiversityView() {
       <td class="div-sources">${escapeHtmlAttr(c.sources.join(', '))}</td>
     </tr>`;
 
-    if (isMixed) {
-      const directPct = div.totalValue > 0 ? (c.directValue / div.totalValue) * 100 : 0;
-      const directLabel = (c.directSources && c.directSources.length > 0) ? c.directSources.join(', ') : c.company;
+    if (isExpanded) {
+      const directPct = div.totalValue > 0 ? (c.directBasisValue / div.totalValue) * 100 : 0;
+      const directLabel = (c.directBasisSources && c.directBasisSources.length > 0) ? c.directBasisSources.join(', ') : c.company;
       html += `<tr class="div-company-direct-subrow${extraClass ? ' ' + extraClass : ''}">
         <td style="padding-left:24px;">↳ Direct (${escapeHtmlAttr(directLabel)})</td>
         <td>—</td>
-        <td class="td-num">${fmtDisplayCurrency(c.directValue, hide)}</td>
+        <td class="td-num">${fmtDisplayCurrency(c.directBasisValue, hide)}</td>
         <td class="td-num">—</td>
-        <td class="td-num">${fmtDisplayCurrency(c.directValue, hide)}</td>
-        <td class="td-num">${c.directCostBasis > 0 ? fmtDisplayCurrency(c.directCostBasis, hide) : '—'}</td>
+        <td class="td-num">${fmtDisplayCurrency(c.directBasisValue, hide)}</td>
+        <td class="td-num">${fmtDisplayCurrency(c.directCostBasis, hide)}</td>
         <td class="td-gain">${fmtGainCell(c.directGain, c.directGainPct)}</td>
         <td class="td-num">${fmtWeightPct(directPct)}</td>
         <td class="div-sources">${escapeHtmlAttr(directLabel)}</td>
@@ -2888,6 +2908,11 @@ function renderDiversityView() {
 
 function toggleDiversityCompaniesDrawer() {
   state.diversityShowAllCompanies = !state.diversityShowAllCompanies;
+  renderDiversityView();
+}
+
+function toggleDiversityCompanyRow(companyKey) {
+  state.expandedDiversityCompanies = toggleSnapshotCollapsed(state.expandedDiversityCompanies, companyKey);
   renderDiversityView();
 }
 

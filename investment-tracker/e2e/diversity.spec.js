@@ -162,15 +162,19 @@ test.describe('Diversity View', () => {
     await expect(page.locator('#div-companies-tbody')).not.toContainText('COST');
   });
 
-  test('shows Cost Basis and Net Gain on direct-only rows, indented Direct sub-rows for mixed holdings, and wrapper groups while respecting Privacy Mode', async ({ page }) => {
-    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+  test('shows Cost Basis and Net Gain on direct-only rows, hides Direct sub-rows by default until clicked, excludes no-basis lots, and respects Privacy Mode', async ({ page }) => {
+    await seedAccounts(page, [
+      VANGUARD_ACCOUNT,
+      { id: 'seed-acct-2', name: 'Brokerage', last4: '9999', inputCsvFormat: ['ticker', 'security_name', 'shares', 'cost_basis_per_share'] },
+    ]);
     await seedHoldings(
       page,
       [
-        { id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VOO',   securityName: 'Vanguard S&P 500 ETF', shares: 10, costBasis: 4000 },
-        { id: 'h2', accountKey: 'Vanguard *1234', ticker: 'VFIAX', securityName: 'Vanguard 500 Admiral', shares: 5,  costBasis: 2000 },
-        { id: 'h3', accountKey: 'Vanguard *1234', ticker: 'AAPL',  securityName: 'Apple Inc',            shares: 5,  costBasis: 800  },
-        { id: 'h4', accountKey: 'Vanguard *1234', ticker: 'SHEL',  securityName: 'Shell PLC',            shares: 10, costBasis: 800  },
+        { id: 'h1', accountKey: 'Vanguard *1234',  ticker: 'VOO',   securityName: 'Vanguard S&P 500 ETF', shares: 10, costBasis: 4000 },
+        { id: 'h2', accountKey: 'Vanguard *1234',  ticker: 'VFIAX', securityName: 'Vanguard 500 Admiral', shares: 5,  costBasis: 2000 },
+        { id: 'h3', accountKey: 'Vanguard *1234',  ticker: 'AAPL',  securityName: 'Apple Inc',            shares: 5,  costBasis: 800  },
+        { id: 'h4', accountKey: 'Brokerage *9999', ticker: 'AAPL',  securityName: 'Apple Inc',            shares: 10, costBasis: 0    },
+        { id: 'h5', accountKey: 'Vanguard *1234',  ticker: 'SHEL',  securityName: 'Shell PLC',            shares: 10, costBasis: 800  },
       ],
       { fetchedAt: '2026-05-21', prices: { VOO: 500, VFIAX: 500, AAPL: 200, SHEL: 100 } }
     );
@@ -183,9 +187,15 @@ test.describe('Diversity View', () => {
     await expect(shelRow).toContainText('$200.00');
     await expect(shelRow).toContainText('+25.00%');
 
-    // Mixed AAPL (direct + VOO/VFIAX): indented Direct sub-row shows direct costBasis $800 and gain +$200 (+25.00%)
+    // Mixed AAPL: Direct sub-row is HIDDEN by default
+    const aaplRow = page.locator('#div-companies-tbody tr.div-company-row', { hasText: 'AAPL' });
     const aaplDirectRow = page.locator('#div-companies-tbody tr.div-company-direct-subrow', { hasText: 'AAPL' });
+    await expect(aaplDirectRow).toHaveCount(0);
+
+    // Click AAPL row to expand Direct sub-row — excludes the $2,000 no-basis lot, showing $1,000 value, $800 basis, +$200 (+25.00%)
+    await aaplRow.click();
     await expect(aaplDirectRow).toBeVisible();
+    await expect(aaplDirectRow).toContainText('$1,000.00');
     await expect(aaplDirectRow).toContainText('$800.00');
     await expect(aaplDirectRow).toContainText('$200.00');
     await expect(aaplDirectRow).toContainText('+25.00%');
@@ -204,5 +214,9 @@ test.describe('Diversity View', () => {
     await expect(aaplDirectRow).toContainText('+25.00%');
     await expect(vooWrapRow).not.toContainText('$6,000.00');
     await expect(vooWrapRow).toContainText('+25.00%');
+
+    // Clicking AAPL row again collapses the Direct sub-row
+    await aaplRow.click();
+    await expect(aaplDirectRow).toHaveCount(0);
   });
 });

@@ -1574,6 +1574,29 @@ function runTests() {
       assertEqual(vooWrap.gain, 1500);
       assertEqual(vooWrap.gainPct, 25);
     });
+
+    test('excludes direct positions without cost basis from directBasisValue, directGain, and directGainPct', () => {
+      const testProfiles = {
+        VOO:   { type: 'fund',  name: 'S&P 500 ETF', assetClass: 'Equity', geography: 'US', sectors: { 'Communication Services': 0.5 }, capWeights: { Large: 1.0 }, topHoldings: { GOOGL: 0.1 } },
+        GOOG:  { type: 'stock', name: 'Alphabet Inc', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large', company: 'GOOGL' },
+        GOOGL: { type: 'stock', name: 'Alphabet Inc', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large', company: 'GOOGL' },
+      };
+      const positions = [
+        { ticker: 'VOO',   shares: 10, price: 100, value: 1000, costBasis: 800 },
+        { ticker: 'GOOGL', shares: 10, price: 100, value: 1000, costBasis: 800 },
+        { ticker: 'GOOG',  shares: 50, price: 100, value: 5000, costBasis: 0   },
+      ];
+      const res = computePortfolioDiversity(positions, {}, testProfiles);
+
+      const googl = res.companyExposures.find(c => c.company === 'GOOGL');
+      assertEqual(googl.directValue, 6000);
+      assertEqual(googl.directBasisValue, 1000);
+      assertEqual(googl.directCostBasis, 800);
+      assertEqual(googl.directGain, 200);
+      assertEqual(googl.directGainPct, 25);
+      assertEqual(googl.directHasExcludedNoBasis, true);
+      assertEqual(googl.directBasisSources, ['GOOGL']);
+    });
   });
 
   // ══ §partitionCompanyExposures ═══════════════════════════════════════════
