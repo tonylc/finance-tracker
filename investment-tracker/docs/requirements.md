@@ -28,7 +28,7 @@ A lightweight, client-side investment portfolio tracker (single-file HTML/JS, no
 
 ### 5. History
 - **Networth Sparkline**: Plot total portfolio value across saved snapshots chronologically.
-- **Snapshots Table**: Display self-contained historical snapshots organized by date (newest-first) → branch → account (alphabetical), with collapsible branch/account details under each date header, preserving past balances regardless of subsequent portfolio updates, with per-snapshot delete.
+- **Snapshots Table**: Display self-contained historical snapshots organized by date (newest-first) → branch → account (alphabetical), with collapsible branch/account details (minimized by default) under each date header, preserving past balances regardless of subsequent portfolio updates, with per-snapshot delete.
 
 ### 6. Settings
 - **Account Profiles**: Add, edit, and delete broker account profiles with optional branch, account name, 4-character alphanumeric `last4`, JSON column mapping, and automatic `accountKey` cascade across stored holdings when an account's name or `last4` is edited.

@@ -1939,7 +1939,7 @@ const state = {
   // pending prices being edited in Prices view (not yet saved)
   pendingPrices: {},
   hideBalances: false,
-  collapsedSnapshots: new Set(),
+  expandedSnapshots: new Set(),
 };
 
 // ══════════════════════════════════════════════════
@@ -2899,8 +2899,8 @@ function renderHistoryView() {
   for (const entry of tree) {
     const gain = entry.totalValue - entry.totalCostBasis;
     const pct  = entry.totalCostBasis > 0 ? (gain / entry.totalCostBasis) * 100 : null;
-    const isCollapsed = state.collapsedSnapshots.has(entry.snapId);
-    const chevron = isCollapsed ? '▸' : '▾';
+    const isExpanded = state.expandedSnapshots.has(entry.snapId);
+    const chevron = isExpanded ? '▾' : '▸';
     html += `<tr class="history-date-header-row" onclick="toggleHistorySnapshot('${entry.snapId}')">
       <td><span style="display:inline-block;width:14px;">${chevron}</span>${entry.date}</td>
       <td class="td-num">${fmtDisplayCurrency(entry.totalValue, hide)}</td>
@@ -2909,7 +2909,7 @@ function renderHistoryView() {
       <td class="td-gain ${gainClass(pct)}">${fmtPercent(pct)}</td>
       <td><button class="btn-secondary btn-sm" onclick="event.stopPropagation(); deleteSnapshot('${entry.snapId}')" title="Delete snapshot" style="color:#c62828;border-color:#f5c6cb;">✕</button></td>
     </tr>`;
-    if (!isCollapsed) {
+    if (isExpanded) {
       for (const branch of entry.branches) {
         const bg = branch.value - branch.costBasis;
         const bp = branch.costBasis > 0 ? (bg / branch.costBasis) * 100 : null;
@@ -2940,7 +2940,7 @@ function renderHistoryView() {
 }
 
 function toggleHistorySnapshot(snapId) {
-  state.collapsedSnapshots = toggleSnapshotCollapsed(state.collapsedSnapshots, snapId);
+  state.expandedSnapshots = toggleSnapshotCollapsed(state.expandedSnapshots, snapId);
   renderHistoryView();
 }
 

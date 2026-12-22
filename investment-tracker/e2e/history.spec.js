@@ -22,6 +22,8 @@ test.describe('History Branch Totals', () => {
     await expect(page.locator('.history-date-header-row')).toHaveCount(1);
     await expect(page.locator('.history-date-header-row')).toContainText('2026-05-21');
     await expect(page.locator('.history-date-header-row')).toContainText('33,750');
+    await expect(page.locator('.history-branch-row')).toHaveCount(0);
+    await page.locator('.history-date-header-row').first().click();
     await expect(page.locator('.history-branch-row')).toHaveCount(2);
     await expect(page.locator('.history-account-row')).toHaveCount(2);
   });
@@ -48,6 +50,7 @@ test.describe('History Branch Totals', () => {
     await page.goto('index.html');
     await goToView(page, 'history');
 
+    await page.locator('.history-date-header-row').first().click();
     await expect(page.locator('.history-branch-row')).toHaveCount(1);
     await expect(page.locator('.history-branch-row')).toContainText('Robinhood');
     await expect(page.locator('.history-branch-row')).toContainText('8,200');
@@ -71,18 +74,19 @@ test.describe('History Branch Totals', () => {
     await page.goto('index.html');
     await goToView(page, 'history');
 
-    await expect(page.locator('.history-branch-row')).toHaveCount(2);
-    await expect(page.locator('.history-account-row')).toHaveCount(2);
-
-    // Click date header to collapse
-    await page.locator('.history-date-header-row').first().click();
+    // Minimized by default
     await expect(page.locator('.history-branch-row')).toHaveCount(0);
     await expect(page.locator('.history-account-row')).toHaveCount(0);
 
-    // Click date header again to expand
+    // Click date header to expand
     await page.locator('.history-date-header-row').first().click();
     await expect(page.locator('.history-branch-row')).toHaveCount(2);
     await expect(page.locator('.history-account-row')).toHaveCount(2);
+
+    // Click date header again to collapse
+    await page.locator('.history-date-header-row').first().click();
+    await expect(page.locator('.history-branch-row')).toHaveCount(0);
+    await expect(page.locator('.history-account-row')).toHaveCount(0);
   });
 
   test('when no snapshots exist, empty state is shown', async ({ page }) => {
