@@ -2687,12 +2687,34 @@ function doDiscoverPayeeCandidates() {
 
   candidates.forEach(c => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><input type="checkbox" class="payee-candidate-check" checked></td>
-      <td><input type="text" class="payee-candidate-pattern" value="${c.pattern.replace(/"/g, '&quot;')}" style="font-family:monospace;font-size:12px;width:100%;"></td>
-      <td class="payee-candidate-category">${c.category}</td>
-      <td style="text-align:right;">${c.count}</td>
-    `;
+
+    const tdCheck = document.createElement('td');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'payee-candidate-check';
+    cb.checked = true;
+    tdCheck.appendChild(cb);
+
+    const tdPat = document.createElement('td');
+    const patInput = document.createElement('input');
+    patInput.type = 'text';
+    patInput.className = 'payee-candidate-pattern';
+    patInput.value = c.pattern;
+    patInput.style.cssText = 'font-family:monospace;font-size:12px;width:100%;';
+    tdPat.appendChild(patInput);
+
+    const tdCat = document.createElement('td');
+    tdCat.className = 'payee-candidate-category';
+    tdCat.textContent = c.category;
+
+    const tdCount = document.createElement('td');
+    tdCount.style.textAlign = 'right';
+    tdCount.textContent = String(c.count);
+
+    tr.appendChild(tdCheck);
+    tr.appendChild(tdPat);
+    tr.appendChild(tdCat);
+    tr.appendChild(tdCount);
     tbody.appendChild(tr);
   });
 }
@@ -2788,6 +2810,7 @@ function importAccountsJSON(jsonString) {
 function normalizePayeePattern(pat) {
   if (typeof pat !== 'string') return '';
   return pat
+    .replace(/&amp;/gi, '&')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/\\.|[^\\]+/g, m => (m.startsWith('\\') ? m : m.toUpperCase()));
@@ -2806,7 +2829,7 @@ function compilePayeeMatcher(pat) {
 
 function normalizePayee(description) {
   if (typeof description !== 'string') return '';
-  let s = description.replace(/\s+/g, ' ').toUpperCase().trim();
+  let s = description.replace(/&amp;/gi, '&').replace(/\s+/g, ' ').toUpperCase().trim();
   s = s.replace(/^(?:SQ \*|TST\*\s*|SNACK\*\s*|DD \*|PY \*|PAR\*|SPO\*|UEP\*|CKE\*|FSP\*|BM \*|FP\*|SP |MEN\d+\s+)/, '');
   s = s.replace(/ - .*$/, '');
   s = s.replace(/\s+#\d+.*$/, '');
@@ -2829,7 +2852,7 @@ function applyPayeeRules(transactions, rules) {
   }
   return transactions.map(tx => {
     if (tx.category && tx.category.trim()) return { ...tx };
-    const normDesc = String(tx.description || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    const normDesc = String(tx.description || '').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim().toUpperCase();
     const match = compiled.find(r => r.test(normDesc));
     return match ? { ...tx, category: match.category } : { ...tx };
   });

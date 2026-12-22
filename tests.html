@@ -1256,6 +1256,11 @@ function runTests() {
     test('collapses repeated spaces and tabs to a single space', () => {
       assertEqual(normalizePayee('RESTAURANT  \t  GRILL   '), 'RESTAURANT GRILL');
     });
+
+    test('decodes HTML &amp; entities to literal &', () => {
+      assertEqual(normalizePayee('CAFE &amp; BAKERY #12'), 'CAFE & BAKERY');
+      assertEqual(normalizePayee('BREAD &AMP; COFFEE'), 'BREAD & COFFEE');
+    });
   });
 
   // ── applyPayeeRules ───────────────────────────────────────────────────────
@@ -1337,6 +1342,12 @@ function runTests() {
     test('excludes candidates already covered by existingRules', () => {
       const txs = Array.from({ length: 6 }, () => ({ description: 'MORNING BREW', category: 'Coffee / Bakery' }));
       const candidates = discoverPayeeCandidates(txs, { 'Coffee / Bakery': ['MORNING BREW'] });
+      assertEqual(candidates.length, 0);
+    });
+
+    test('excludes candidates with HTML &amp; when existingRules has literal & (and vice versa)', () => {
+      const txs = Array.from({ length: 6 }, () => ({ description: 'CAFE &amp; COFFEE #10', category: 'Coffee / Bakery' }));
+      const candidates = discoverPayeeCandidates(txs, { 'Coffee / Bakery': ['CAFE & COFFEE'] });
       assertEqual(candidates.length, 0);
     });
   });
