@@ -90,7 +90,7 @@ function runTests() {
     DEFAULT_TICKER_PROFILES, SP500_SECTOR_BENCHMARK,
     resolveTickerProfile, validateTickerProfile,
     exportTickerProfilesJSON, importTickerProfilesJSON,
-    computePortfolioDiversity,
+    computePortfolioDiversity, partitionCompanyExposures,
     fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares, parseHideBalancesFlag,
     parseCSV,
   } = lib;
@@ -1532,6 +1532,34 @@ function runTests() {
 
       const energy = res.sectors.find(s => s.sector === 'Energy');
       assertEqual(energy.contributors, []);
+    });
+  });
+
+  // ══ §partitionCompanyExposures ═══════════════════════════════════════════
+  suite('partitionCompanyExposures', () => {
+    const makeItems = n => Array.from({ length: n }, (_, i) => ({ company: `CO${i + 1}`, totalValue: (n - i) * 100 }));
+
+    test('when exposures exceed limit, returns first 10 in visible and the rest in hidden', () => {
+      const items = makeItems(14);
+      const { visible, hidden } = partitionCompanyExposures(items, 10);
+      assertEqual(visible.length, 10);
+      assertEqual(hidden.length, 4);
+      assertEqual(visible[0].company, 'CO1');
+      assertEqual(visible[9].company, 'CO10');
+      assertEqual(hidden[0].company, 'CO11');
+      assertEqual(hidden[3].company, 'CO14');
+    });
+
+    test('when exposures are at or below limit, hidden is empty', () => {
+      const items = makeItems(10);
+      const { visible, hidden } = partitionCompanyExposures(items, 10);
+      assertEqual(visible.length, 10);
+      assertEqual(hidden.length, 0);
+    });
+
+    test('handles empty or null input without mutating input array', () => {
+      assertEqual(partitionCompanyExposures([]), { visible: [], hidden: [] });
+      assertEqual(partitionCompanyExposures(null), { visible: [], hidden: [] });
     });
   });
 

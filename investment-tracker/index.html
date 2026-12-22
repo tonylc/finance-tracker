@@ -290,6 +290,8 @@
   .div-delta-neg { color: #c62828; font-weight: 600; }
   .div-cap-tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; background: #eef0f8; color: #3949ab; }
   .div-sector-stocks { font-weight: 700; color: #1a1a2e; font-size: 12px; }
+  .div-drawer-row td { background: #f0f3ff !important; color: #3949ab; font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; text-align: center; }
+  .div-drawer-row:hover td { background: #e3e8ff !important; }
 
   /* ── Spinner ── */
   .spinner {
@@ -624,7 +626,7 @@
 
     <div id="div-content" style="display:none;">
       <div class="card">
-        <h3>Look-Through Top Company Exposures (Portfolio X-Ray)</h3>
+        <h3>Look-Through Company Exposures (Portfolio X-Ray)</h3>
         <p style="font-size:12px;color:#777;margin-bottom:12px;">
           Combines direct stock holdings with ETF/fund top-constituent weights and merges dual share classes (e.g. GOOG + GOOGL).
         </p>
@@ -1317,6 +1319,14 @@ function fmtDisplayShares(n, hideBalances) {
 
 function parseHideBalancesFlag(raw) {
   return raw === 'true' || raw === true;
+}
+
+function partitionCompanyExposures(exposures, topLimit = 10) {
+  const list = Array.isArray(exposures) ? exposures : [];
+  return {
+    visible: list.slice(0, topLimit),
+    hidden: list.slice(topLimit),
+  };
 }
 
 // ── Settings helpers ─────────────────────────────
@@ -2060,6 +2070,7 @@ const state = {
   pendingPrices: {},
   hideBalances: false,
   expandedSnapshots: new Set(),
+  diversityShowAllCompanies: false,
 };
 
 // ══════════════════════════════════════════════════
@@ -2702,14 +2713,14 @@ function renderDiversityView() {
   const classifiedPct = (div.classifiedValue / div.totalValue) * 100;
   document.getElementById('div-classified-pct').textContent = fmtWeightPct(classifiedPct);
 
-  // 1. Top Company Exposures table
-  const compRows = div.companyExposures.slice(0, 15).map(c => {
+  // 1. Company Exposures table (top 10 visible by default + drawer for the rest)
+  const renderCompanyRow = (c, extraClass = '') => {
     const barClass = c.pctOfPortfolio >= 10 ? 'high' : (c.pctOfPortfolio >= 5 ? 'warn' : '');
     const badge = c.pctOfPortfolio >= 10
       ? '<span class="div-badge div-badge-high">&ge;10%</span>'
       : (c.pctOfPortfolio >= 5 ? '<span class="div-badge div-badge-warn">&ge;5%</span>' : '');
     const widthPct = Math.min(100, c.pctOfPortfolio * 2.5);
-    return `<tr>
+    return `<tr class="div-company-row${extraClass ? ' ' + extraClass : ''}">
       <td><strong>${escapeHtmlAttr(c.company)}</strong> <span style="color:#666;font-size:12px;">${escapeHtmlAttr(c.name !== c.company ? c.name : '')}</span>${badge}</td>
       <td>${c.cap ? `<span class="div-cap-tag">${escapeHtmlAttr(c.cap)}</span>` : '—'}</td>
       <td class="td-num">${c.directValue > 0 ? fmtDisplayCurrency(c.directValue, hide) : '—'}</td>
@@ -2723,7 +2734,23 @@ function renderDiversityView() {
       </td>
       <td class="div-sources">${escapeHtmlAttr(c.sources.join(', '))}</td>
     </tr>`;
-  });
+  };
+
+  const { visible: visibleCompanies, hidden: hiddenCompanies } = partitionCompanyExposures(div.companyExposures, 10);
+  const compRows = visibleCompanies.map(c => renderCompanyRow(c));
+
+  if (hiddenCompanies.length > 0) {
+    const isOpen = state.diversityShowAllCompanies;
+    const label = isOpen
+      ? `▾ Hide ${hiddenCompanies.length} holding${hiddenCompanies.length === 1 ? '' : 's'}`
+      : `▸ Show ${hiddenCompanies.length} more holding${hiddenCompanies.length === 1 ? '' : 's'}`;
+    compRows.push(`<tr class="div-drawer-row" id="div-companies-drawer-toggle" onclick="toggleDiversityCompaniesDrawer()">
+      <td colspan="7">${label}</td>
+    </tr>`);
+    if (isOpen) {
+      compRows.push(...hiddenCompanies.map(c => renderCompanyRow(c, 'div-company-extra-row')));
+    }
+  }
 
   if (div.otherFundConstituentsValue > 0.01) {
     const otherPct = (div.otherFundConstituentsValue / div.totalValue) * 100;
@@ -2793,6 +2820,11 @@ function renderDiversityView() {
     <td class="td-num">${fmtDisplayCurrency(c.value, hide)}</td>
     <td class="td-num">${fmtWeightPct(c.pctOfEquities)}</td>
   </tr>`).join('');
+}
+
+function toggleDiversityCompaniesDrawer() {
+  state.diversityShowAllCompanies = !state.diversityShowAllCompanies;
+  renderDiversityView();
 }
 
 document.getElementById('div-total-value-stat').addEventListener('dblclick', () => {
@@ -3363,7 +3395,7 @@ window.__investmentLib = {
   aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary, buildHoldingsTree, buildHistoryTree, toggleSnapshotCollapsed, migrateSnapshots,
   formatAccountKey, renameHoldingsAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON,
   DEFAULT_TICKER_PROFILES, SP500_SECTOR_BENCHMARK,
-  resolveTickerProfile, validateTickerProfile, exportTickerProfilesJSON, importTickerProfilesJSON, computePortfolioDiversity,
+  resolveTickerProfile, validateTickerProfile, exportTickerProfilesJSON, importTickerProfilesJSON, computePortfolioDiversity, partitionCompanyExposures,
   fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares, parseHideBalancesFlag,
 };
 </script>

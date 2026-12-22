@@ -122,4 +122,43 @@ test.describe('Diversity View', () => {
     await page.click('#dp-import-btn');
     await expect(page.locator('#dp-import-error')).toBeVisible();
   });
+
+  test('when more than 10 company exposures exist, shows top 10 by default and toggles the rest via a drawer', async ({ page }) => {
+    const tickers = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AVGO', 'TSLA', 'JPM', 'LLY', 'UNH', 'XOM', 'COST'];
+    const holdings = tickers.map((t, i) => ({
+      id: `h${i + 1}`,
+      accountKey: 'Vanguard *1234',
+      ticker: t,
+      securityName: t,
+      shares: 10,
+      costBasis: (tickers.length - i) * 100,
+    }));
+    const prices = {};
+    tickers.forEach((t, i) => { prices[t] = (tickers.length - i) * 10; });
+
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await seedHoldings(page, holdings, { fetchedAt: '2026-05-21', prices });
+    await page.goto('index.html');
+    await goToView(page, 'diversity');
+
+    // Top 10 visible by default; remaining 3 hidden behind drawer
+    await expect(page.locator('#div-companies-tbody tr.div-company-row')).toHaveCount(10);
+    await expect(page.locator('#div-companies-tbody')).toContainText('AAPL');
+    await expect(page.locator('#div-companies-tbody')).not.toContainText('COST');
+    await expect(page.locator('#div-companies-drawer-toggle')).toBeVisible();
+    await expect(page.locator('#div-companies-drawer-toggle')).toContainText('Show 3 more');
+
+    // Open drawer — all 13 holdings visible
+    await page.click('#div-companies-drawer-toggle');
+    await expect(page.locator('#div-companies-tbody tr.div-company-row')).toHaveCount(13);
+    await expect(page.locator('#div-companies-tbody')).toContainText('UNH');
+    await expect(page.locator('#div-companies-tbody')).toContainText('XOM');
+    await expect(page.locator('#div-companies-tbody')).toContainText('COST');
+    await expect(page.locator('#div-companies-drawer-toggle')).toContainText('Hide 3');
+
+    // Close drawer — back to top 10
+    await page.click('#div-companies-drawer-toggle');
+    await expect(page.locator('#div-companies-tbody tr.div-company-row')).toHaveCount(10);
+    await expect(page.locator('#div-companies-tbody')).not.toContainText('COST');
+  });
 });
