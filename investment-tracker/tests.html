@@ -84,7 +84,7 @@ function runTests() {
     computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
     aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary,
     buildHistoryTree, migrateSnapshots,
-    formatAccountKey, isValidLast4, exportAccountsJSON, importAccountsJSON,
+    formatAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON,
     exportBackupJSON, importBackupJSON,
     fmtCurrency, fmtPercent, fmtShares,
     parseCSV,
@@ -677,6 +677,68 @@ function runTests() {
       const { snapshots, dirty } = migrateSnapshots(snaps);
       assertEqual(dirty, false);
       assertEqual(snapshots[0].accounts, undefined);
+    });
+  });
+
+  // ══ §formatAccountLabel ══════════════════════════════════════════════════
+  suite('formatAccountLabel', () => {
+    test('given an account with a branch, formats as "Branch — Name *last4"', () => {
+      assertEqual(
+        formatAccountLabel({ branch: 'Vanguard', name: 'Roth IRA', last4: '1234' }),
+        'Vanguard — Roth IRA *1234'
+      );
+    });
+
+    test('given an account without a branch, formats as "Name *last4"', () => {
+      assertEqual(
+        formatAccountLabel({ name: 'Vanguard', last4: '1234' }),
+        'Vanguard *1234'
+      );
+    });
+
+    test('given an account with an empty or whitespace-only branch, omits branch prefix', () => {
+      assertEqual(
+        formatAccountLabel({ branch: '', name: 'Vanguard', last4: '1234' }),
+        'Vanguard *1234'
+      );
+      assertEqual(
+        formatAccountLabel({ branch: '   ', name: 'Vanguard', last4: '1234' }),
+        'Vanguard *1234'
+      );
+    });
+
+    test('given a branch with surrounding whitespace, trims it before formatting', () => {
+      assertEqual(
+        formatAccountLabel({ branch: '  Robinhood  ', name: 'Brokerage', last4: '5678' }),
+        'Robinhood — Brokerage *5678'
+      );
+    });
+  });
+
+  // ══ §formatAccountDisplayName ════════════════════════════════════════════
+  suite('formatAccountDisplayName', () => {
+    const accounts = [
+      { id: '1', branch: 'Vanguard', name: 'Roth IRA', last4: '1234', inputCsvFormat: [] },
+      { id: '2', name: 'Robinhood', last4: '5678', inputCsvFormat: [] },
+    ];
+
+    test('given an accountKey matching a branched account, returns "Branch — Name *last4"', () => {
+      assertEqual(
+        formatAccountDisplayName('Roth IRA *1234', accounts),
+        'Vanguard — Roth IRA *1234'
+      );
+    });
+
+    test('given an accountKey matching an account without a branch, returns accountKey unchanged', () => {
+      assertEqual(
+        formatAccountDisplayName('Robinhood *5678', accounts),
+        'Robinhood *5678'
+      );
+    });
+
+    test('given an unmatched accountKey or missing accounts list, falls back to accountKey', () => {
+      assertEqual(formatAccountDisplayName('Fidelity *9999', accounts), 'Fidelity *9999');
+      assertEqual(formatAccountDisplayName('Roth IRA *1234', null), 'Roth IRA *1234');
     });
   });
 

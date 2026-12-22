@@ -803,6 +803,20 @@ function buildHistoryTree(snapshots, accounts) {
 // ── Formatting ───────────────────────────────────
 function formatAccountKey(name, last4) { return `${name} *${last4}`; }
 
+function formatAccountLabel(account) {
+  const key = formatAccountKey(account.name, account.last4);
+  const branch = typeof account.branch === 'string' ? account.branch.trim() : '';
+  return branch ? `${branch} — ${key}` : key;
+}
+
+function formatAccountDisplayName(accountKey, accounts) {
+  if (accounts) {
+    const match = accounts.find(a => formatAccountKey(a.name, a.last4) === accountKey);
+    if (match) return formatAccountLabel(match);
+  }
+  return accountKey;
+}
+
 function fmtCurrency(n) {
   if (n == null) return '—';
   const abs = Math.abs(n);
@@ -1050,7 +1064,7 @@ function renderUploadView() {
     accounts.forEach(a => {
       const opt = document.createElement('option');
       opt.value = a.id;
-      opt.textContent = formatAccountKey(a.name, a.last4);
+      opt.textContent = formatAccountLabel(a);
       sel.appendChild(opt);
     });
     if (prevVal) sel.value = prevVal;
@@ -1124,7 +1138,7 @@ document.getElementById('upload-import-btn').addEventListener('click', () => {
   state.holdings = replaceHoldings(state.holdings, incoming, accountKey);
   saveData();
 
-  okEl.textContent = `Imported ${incoming.length} holding(s) for ${accountKey}. Previous holdings for this account have been replaced.`;
+  okEl.textContent = `Imported ${incoming.length} holding(s) for ${formatAccountLabel(account)}. Previous holdings for this account have been replaced.`;
   okEl.style.display = '';
   document.getElementById('upload-csv').value = '';
   document.getElementById('upload-file-name').textContent = '';
@@ -1156,18 +1170,20 @@ function renderHoldingsTable() {
   countEl.textContent = `${aggregated.length} position${aggregated.length !== 1 ? 's' : ''}`;
 
   // Account chips with per-account clear button (raw count for context)
+  const accounts = state.userConfig.accounts;
   const byAccount = {};
   holdings.forEach(h => { byAccount[h.accountKey] = (byAccount[h.accountKey] || 0) + 1; });
-  chipsEl.innerHTML = Object.entries(byAccount).map(([key, n]) =>
-    `<div class="account-chip">${key}<span>${n}</span><button onclick="clearAccountHoldings('${key.replace(/'/g, "\\'")}')" title="Clear ${key}" style="background:none;border:none;color:#3949ab;cursor:pointer;font-size:13px;line-height:1;padding:0 0 0 4px;">×</button></div>`
-  ).join('');
+  chipsEl.innerHTML = Object.entries(byAccount).map(([key, n]) => {
+    const label = formatAccountDisplayName(key, accounts);
+    return `<div class="account-chip">${label}<span>${n}</span><button onclick="clearAccountHoldings('${key.replace(/'/g, "\\'")}')" title="Clear ${label}" style="background:none;border:none;color:#3949ab;cursor:pointer;font-size:13px;line-height:1;padding:0 0 0 4px;">×</button></div>`;
+  }).join('');
 
   // Table rows (aggregated)
   const tbody = document.getElementById('upload-holdings-tbody');
   tbody.innerHTML = aggregated.map(h => {
     const cps = h.shares > 0 && h.costBasis > 0 ? fmtCurrency(h.costBasis / h.shares) : '—';
     return `<tr>
-      <td>${h.accountKey}</td>
+      <td>${formatAccountDisplayName(h.accountKey, accounts)}</td>
       <td><strong>${h.ticker}</strong></td>
       <td style="color:#555;">${h.securityName || '—'}</td>
       <td class="td-num">${fmtShares(h.shares)}</td>
@@ -1179,7 +1195,8 @@ function renderHoldingsTable() {
 
 
 function clearAccountHoldings(accountKey) {
-  if (!confirm(`Clear all holdings for ${accountKey}?`)) return;
+  const label = formatAccountDisplayName(accountKey, state.userConfig.accounts);
+  if (!confirm(`Clear all holdings for ${label}?`)) return;
   state.holdings = replaceHoldings(state.holdings, [], accountKey);
   saveData();
   renderHoldingsTable();
@@ -1761,7 +1778,7 @@ window.__investmentLib = {
   replaceHoldings, getTrackedTickers,
   computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
   aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary, buildHistoryTree, migrateSnapshots,
-  formatAccountKey, isValidLast4, exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON,
+  formatAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON,
   fmtCurrency, fmtPercent, fmtShares,
 };
 </script>

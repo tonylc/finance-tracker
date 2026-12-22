@@ -24,7 +24,7 @@ Investment Tracker is a zero-server, frontend-only web application for tracking 
 
 Import holdings CSVs per account.
 
-- **Account dropdown** — select a configured account profile
+- **Account dropdown** — select a configured account profile (Upload view account labels — dropdown, import confirmation, account chips, clear confirmation, and holdings table — display `Branch — Name *last4` when a branch is set, or `Name *last4` otherwise)
 - **CSV input** — paste CSV text or use file picker (`.csv`, `.txt`)
 - **Import button** — parses CSV according to account's `inputCsvFormat`, validates, then replaces all holdings for that account
 - **Current holdings table** — shows all accounts' holdings: Account, Ticker, Security Name, Shares, Cost Basis, Cost/Share

@@ -88,4 +88,37 @@ test.describe('Holdings Upload', () => {
     await expect(page.locator('#upload-holdings-tbody')).not.toContainText('VTI');
     await expect(page.locator('#upload-holdings-tbody')).toContainText('AAPL');
   });
+
+  test('upload view displays branch consistently in dropdown, success banner, account chip, and holdings table', async ({ page }) => {
+    const branchedAccount = {
+      id: 'seed-branched-1',
+      branch: 'Vanguard',
+      name: 'Roth IRA',
+      last4: '4321',
+      inputCsvFormat: ['ticker', 'security_name', 'shares', 'cost_basis_per_share'],
+    };
+    await seedAccounts(page, [branchedAccount, ROBINHOOD_ACCOUNT]);
+    await page.goto('index.html');
+    await goToView(page, 'upload');
+
+    await expect(page.locator('#upload-acct-select option[value="seed-branched-1"]'))
+      .toHaveText('Vanguard — Roth IRA *4321');
+    await expect(page.locator(`#upload-acct-select option[value="${ROBINHOOD_ACCOUNT.id}"]`))
+      .toHaveText('Robinhood *5678');
+
+    await page.selectOption('#upload-acct-select', 'seed-branched-1');
+    await page.fill('#upload-csv', VANGUARD_CSV);
+    await page.click('#upload-import-btn');
+
+    await expect(page.locator('#upload-success')).toContainText('Vanguard — Roth IRA *4321');
+    await expect(page.locator('.account-chip')).toContainText('Vanguard — Roth IRA *4321');
+    await expect(page.locator('#upload-holdings-tbody tr').first().locator('td').first())
+      .toHaveText('Vanguard — Roth IRA *4321');
+
+    let confirmMsg = '';
+    page.on('dialog', d => { confirmMsg = d.message(); d.accept(); });
+    await page.locator('.account-chip', { hasText: 'Vanguard — Roth IRA *4321' }).locator('button').click();
+    expect(confirmMsg).toContain('Vanguard — Roth IRA *4321');
+    await expect(page.locator('#upload-empty')).toBeVisible();
+  });
 });
