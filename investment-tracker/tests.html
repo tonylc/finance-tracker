@@ -80,6 +80,7 @@ function runTests() {
   }
   const {
     buildHoldingsHeaderMap, validateHoldingsImport, parseHolding,
+    buildBulkHoldingsHeaderMap, resolveAccountForBulkRow, validateBulkHoldingsImport, applyBulkHoldingsImport,
     replaceHoldings, getTrackedTickers,
     computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
     aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary,
@@ -251,6 +252,161 @@ function runTests() {
       const result = replaceHoldings(existing, [], 'Vanguard *1234');
       assert(!result.find(h => h.accountKey === 'Vanguard *1234'), 'no Vanguard holdings');
       assert(result.find(h => h.id === '2'), 'other accounts unchanged');
+    });
+  });
+
+  // ══ §buildBulkHoldingsHeaderMap ══════════════════════════════════════════
+  suite('buildBulkHoldingsHeaderMap', () => {
+    test('given standard bulk CSV headers, maps branch, last4, ticker, securityName, shares, and costBasis', () => {
+      const r = buildBulkHoldingsHeaderMap(['Branch', 'Last4', 'Ticker', 'Security Name', 'Shares', 'Cost Basis']);
+      assertEqual(r.branch, 0);
+      assertEqual(r.last4, 1);
+      assertEqual(r.ticker, 2);
+      assertEqual(r.securityName, 3);
+      assertEqual(r.shares, 4);
+      assertEqual(r.costBasis, 5);
+      assertEqual(r.costBasisPerShare, -1);
+    });
+
+    test('given alias headers without Branch, maps Account, Symbol, Quantity, and Average Cost case-insensitively', () => {
+      const r = buildBulkHoldingsHeaderMap(['account last4', 'Symbol', 'Quantity', 'Average Cost']);
+      assertEqual(r.branch, -1);
+      assertEqual(r.last4, 0);
+      assertEqual(r.ticker, 1);
+      assertEqual(r.shares, 2);
+      assertEqual(r.costBasisPerShare, 3);
+    });
+
+    test('given missing Last4/Account column, returns an error', () => {
+      const r = buildBulkHoldingsHeaderMap(['Ticker', 'Shares', 'Cost Basis']);
+      assert(r.error !== undefined, 'should return error');
+      assert(r.error.toLowerCase().includes('last4') || r.error.toLowerCase().includes('account'), 'error should mention account/last4');
+    });
+
+    test('given missing Ticker column, returns an error', () => {
+      const r = buildBulkHoldingsHeaderMap(['Last4', 'Shares']);
+      assert(r.error !== undefined, 'should return error');
+      assert(r.error.toLowerCase().includes('ticker'), 'error should mention ticker');
+    });
+
+    test('given missing Shares column, returns an error', () => {
+      const r = buildBulkHoldingsHeaderMap(['Last4', 'Ticker']);
+      assert(r.error !== undefined, 'should return error');
+      assert(r.error.toLowerCase().includes('shares'), 'error should mention shares');
+    });
+  });
+
+  // ══ §resolveAccountForBulkRow ════════════════════════════════════════════
+  suite('resolveAccountForBulkRow', () => {
+    const accounts = [
+      { id: 'a1', branch: 'Vanguard',  name: 'Brokerage', last4: '1234' },
+      { id: 'a2', branch: 'Robinhood', name: 'Individual', last4: '5678' },
+      { id: 'a3', branch: 'Merrill',   name: 'CMA', last4: '1234' },
+    ];
+    const hmWithBranch = { branch: 0, last4: 1, ticker: 2, securityName: -1, shares: 3, costBasis: -1, costBasisPerShare: -1 };
+    const hmNoBranch   = { branch: -1, last4: 0, ticker: 1, securityName: -1, shares: 2, costBasis: -1, costBasisPerShare: -1 };
+
+    test('given unique last4, matches the configured account case-insensitively', () => {
+      const r = resolveAccountForBulkRow(['5678', 'AAPL', '10'], hmNoBranch, accounts);
+      assertEqual(r.account.id, 'a2');
+    });
+
+    test('given duplicate last4 across branches, disambiguates using Branch column', () => {
+      const r = resolveAccountForBulkRow(['Merrill', '1234', 'VTI', '50'], hmWithBranch, accounts);
+      assertEqual(r.account.id, 'a3');
+    });
+
+    test('given duplicate last4 without Branch column, returns an ambiguity error', () => {
+      const r = resolveAccountForBulkRow(['1234', 'VTI', '50'], hmNoBranch, accounts);
+      assert(r.error !== undefined, 'should return ambiguity error');
+      assert(r.error.toLowerCase().includes('multiple'), 'error should mention multiple matches');
+    });
+
+    test('given unknown last4, returns a not-found error', () => {
+      const r = resolveAccountForBulkRow(['9999', 'VTI', '50'], hmNoBranch, accounts);
+      assert(r.error !== undefined, 'should return not-found error');
+    });
+
+    test('given a full accountKey in the Account column, matches directly', () => {
+      const r = resolveAccountForBulkRow(['CMA *1234', 'VTI', '50'], hmNoBranch, accounts);
+      assertEqual(r.account.id, 'a3');
+    });
+  });
+
+  // ══ §validateBulkHoldingsImport ══════════════════════════════════════════
+  suite('validateBulkHoldingsImport', () => {
+    const accounts = [
+      { id: 'a1', branch: 'Vanguard',  name: 'Brokerage', last4: '1234' },
+      { id: 'a2', branch: 'Robinhood', name: 'Individual', last4: '5678' },
+    ];
+    const hm = { branch: 0, last4: 1, ticker: 2, securityName: 3, shares: 4, costBasis: 5, costBasisPerShare: -1 };
+
+    test('given all valid rows, returns valid: true with no errors', () => {
+      const rows = [
+        ['Vanguard', '1234', 'VTI', 'Total Stock', '100', '21500'],
+        ['Robinhood', '5678', 'AAPL', 'Apple', '10', '1500'],
+      ];
+      const r = validateBulkHoldingsImport(rows, hm, accounts);
+      assertEqual(r.valid, true);
+      assertEqual(r.errors.length, 0);
+    });
+
+    test('given unknown account, blank ticker, and non-positive shares, collects all row errors', () => {
+      const rows = [
+        ['Vanguard', '9999', 'VTI', '', '10', '1000'],
+        ['Vanguard', '1234', '', '', '10', '1000'],
+        ['Robinhood', '5678', 'AAPL', '', '0', '0'],
+      ];
+      const r = validateBulkHoldingsImport(rows, hm, accounts);
+      assertEqual(r.valid, false);
+      assertEqual(r.errors.length, 3);
+    });
+  });
+
+  // ══ §applyBulkHoldingsImport ═════════════════════════════════════════════
+  suite('applyBulkHoldingsImport', () => {
+    const accounts = [
+      { id: 'a1', branch: 'Vanguard',  name: 'Brokerage',  last4: '1234' },
+      { id: 'a2', branch: 'Robinhood', name: 'Individual', last4: '5678' },
+      { id: 'a3', branch: 'Merrill',   name: 'CMA',        last4: '9012' },
+    ];
+    const hm = { branch: 0, last4: 1, ticker: 2, securityName: 3, shares: 4, costBasis: 5, costBasisPerShare: -1 };
+
+    test('replaces only accounts present in CSV, leaves others untouched, and reports updated vs notUpdated', () => {
+      const existing = [
+        { id: 'e1', accountKey: 'Brokerage *1234',  ticker: 'OLD',  securityName: '', shares: 5,  costBasis: 500 },
+        { id: 'e2', accountKey: 'Individual *5678', ticker: 'AAPL', securityName: '', shares: 10, costBasis: 1500 },
+      ];
+      const rows = [
+        ['Vanguard', '1234', 'VTI', 'Total Stock', '100', '21500'],
+        ['Vanguard', '1234', 'BND', 'Total Bond',  '50',  '3650'],
+        ['Merrill',  '9012', 'QQQ', 'Invesco QQQ', '20',  '8000'],
+      ];
+      const res = applyBulkHoldingsImport(existing, rows, hm, accounts);
+
+      assertEqual(res.totalImported, 3);
+      assertEqual(res.holdings.length, 4);
+      assert(res.holdings.some(h => h.accountKey === 'Individual *5678' && h.ticker === 'AAPL'), 'untouched account should remain');
+      assert(!res.holdings.some(h => h.ticker === 'OLD'), 'replaced account old holdings should be removed');
+
+      assertEqual(res.updated.map(u => `${u.label} (${u.count})`), [
+        'Merrill — CMA *9012 (1)',
+        'Vanguard — Brokerage *1234 (2)',
+      ]);
+      assertEqual(res.notUpdated.map(u => u.label), [
+        'Robinhood — Individual *5678',
+      ]);
+    });
+
+    test('when all configured accounts are present in CSV, notUpdated is empty', () => {
+      const rows = [
+        ['Vanguard',  '1234', 'VTI',  '', '10', '2000'],
+        ['Robinhood', '5678', 'AAPL', '', '5',  '900'],
+        ['Merrill',   '9012', 'QQQ',  '', '3',  '1200'],
+      ];
+      const res = applyBulkHoldingsImport([], rows, hm, accounts);
+      assertEqual(res.updated.length, 3);
+      assertEqual(res.notUpdated.length, 0);
     });
   });
 

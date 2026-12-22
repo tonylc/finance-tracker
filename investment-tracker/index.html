@@ -344,7 +344,7 @@
 
     <div class="card" id="upload-csv-card" style="display:none;">
       <h3>Holdings CSV</h3>
-      <p style="font-size:12px;color:#777;margin-bottom:10px;">
+      <p id="upload-csv-hint" style="font-size:12px;color:#777;margin-bottom:10px;">
         Paste your broker's holdings export below, or click <strong>Choose File</strong>.
         Uploading will replace all current holdings for the selected account.
       </p>
@@ -1004,6 +1004,126 @@ function parseHolding(fields, headerMap, accountKey) {
 // ── Replace all holdings for an account ─────────
 function replaceHoldings(existing, incoming, accountKey) {
   return [...existing.filter(h => h.accountKey !== accountKey), ...incoming];
+}
+
+// ── Bulk multi-account holdings import ──────────
+function buildBulkHoldingsHeaderMap(headerRow) {
+  const map = { branch: -1, last4: -1, ticker: -1, shares: -1, securityName: -1, costBasis: -1, costBasisPerShare: -1 };
+  for (let i = 0; i < headerRow.length; i++) {
+    const h = String(headerRow[i] || '').trim().toLowerCase();
+    if (h === 'branch' || h === 'brokerage' || h === 'institution')                                      map.branch = i;
+    if (h === 'last4' || h === 'account last4' || h === 'account')                                       map.last4 = i;
+    if (h === 'ticker' || h === 'symbol')                                                                map.ticker = i;
+    if (h === 'shares' || h === 'quantity')                                                              map.shares = i;
+    if (h === 'security name' || h === 'description' || h === 'investment name')                         map.securityName = i;
+    if (h === 'cost basis' || h === 'total cost')                                                        map.costBasis = i;
+    if (h === 'cost basis per share' || h === 'average cost' || h === 'avg cost' || h === 'cost/share')  map.costBasisPerShare = i;
+  }
+  if (map.last4 === -1)  return { error: 'Could not detect a "Last4" or "Account" column from headers.' };
+  if (map.ticker === -1) return { error: 'Could not detect a "Ticker" or "Symbol" column from headers.' };
+  if (map.shares === -1) return { error: 'Could not detect a "Shares" or "Quantity" column from headers.' };
+  return map;
+}
+
+function resolveAccountForBulkRow(row, headerMap, accounts) {
+  const rawAcct = row[headerMap.last4] != null ? String(row[headerMap.last4]).trim() : '';
+  if (!rawAcct) return { error: 'account/last4 is blank.' };
+
+  const branchRaw = (headerMap.branch >= 0 && row[headerMap.branch] != null)
+    ? String(row[headerMap.branch]).trim()
+    : '';
+
+  const rawLower = rawAcct.toLowerCase();
+  const exactMatches = accounts.filter(a => {
+    const key = formatAccountKey(a.name, a.last4).toLowerCase();
+    const label = formatAccountLabel(a).toLowerCase();
+    return key === rawLower || label === rawLower;
+  });
+  if (exactMatches.length === 1) return { account: exactMatches[0] };
+
+  const normLast4 = rawAcct.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  let matches = accounts.filter(a => String(a.last4 || '').trim().toUpperCase() === normLast4);
+
+  if (matches.length > 1 && branchRaw) {
+    const bLower = branchRaw.toLowerCase();
+    const byBranch = matches.filter(a => (a.branch || '').trim().toLowerCase() === bLower);
+    if (byBranch.length > 0) matches = byBranch;
+  }
+
+  if (matches.length === 0) {
+    const hint = branchRaw ? `${branchRaw} / ${rawAcct}` : rawAcct;
+    return { error: `No configured account matches "${hint}".` };
+  }
+  if (matches.length > 1) {
+    return { error: `Multiple configured accounts match "${rawAcct}". Include a Branch column to disambiguate.` };
+  }
+  return { account: matches[0] };
+}
+
+function validateBulkHoldingsImport(rows, headerMap, accounts) {
+  const errors = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const lineNum = i + 1;
+    const resolved = resolveAccountForBulkRow(row, headerMap, accounts);
+    if (resolved.error) {
+      errors.push(`Row ${lineNum}: ${resolved.error}`);
+      continue;
+    }
+    const tickerRaw = row[headerMap.ticker];
+    if (!tickerRaw || !String(tickerRaw).trim()) {
+      errors.push(`Row ${lineNum}: ticker is blank.`);
+      continue;
+    }
+    const sharesRaw = row[headerMap.shares];
+    if (sharesRaw === undefined || sharesRaw === null || String(sharesRaw).trim() === '') {
+      errors.push(`Row ${lineNum}: shares is blank.`);
+      continue;
+    }
+    const sharesNum = parseFloat(String(sharesRaw).replace(/[$,]/g, ''));
+    if (isNaN(sharesNum) || sharesNum <= 0) {
+      errors.push(`Row ${lineNum}: shares must be a positive number (got "${sharesRaw}").`);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+function applyBulkHoldingsImport(existingHoldings, rows, headerMap, accounts) {
+  const byAccountKey = new Map();
+  const accountByKey = new Map();
+
+  for (const row of rows) {
+    const { account } = resolveAccountForBulkRow(row, headerMap, accounts);
+    const accountKey = formatAccountKey(account.name, account.last4);
+    accountByKey.set(accountKey, account);
+    if (!byAccountKey.has(accountKey)) byAccountKey.set(accountKey, []);
+    byAccountKey.get(accountKey).push(parseHolding(row, headerMap, accountKey));
+  }
+
+  let nextHoldings = existingHoldings;
+  let totalImported = 0;
+  for (const [accountKey, incoming] of byAccountKey.entries()) {
+    nextHoldings = replaceHoldings(nextHoldings, incoming, accountKey);
+    totalImported += incoming.length;
+  }
+
+  const sortByLabel = (a, b) => a.label.localeCompare(b.label);
+  const updated = [...byAccountKey.entries()].map(([accountKey, incoming]) => {
+    const account = accountByKey.get(accountKey);
+    return { account, accountKey, label: formatAccountLabel(account), count: incoming.length };
+  }).sort(sortByLabel);
+
+  const updatedKeys = new Set(byAccountKey.keys());
+  const notUpdated = accounts
+    .filter(a => !updatedKeys.has(formatAccountKey(a.name, a.last4)))
+    .map(account => ({
+      account,
+      accountKey: formatAccountKey(account.name, account.last4),
+      label: formatAccountLabel(account),
+    }))
+    .sort(sortByLabel);
+
+  return { holdings: nextHoldings, updated, notUpdated, totalImported };
 }
 
 // ── Tracked tickers ──────────────────────────────
@@ -2037,6 +2157,16 @@ function renderView(id) {
 // ══════════════════════════════════════════════════
 //  UPLOAD VIEW
 // ══════════════════════════════════════════════════
+function updateUploadCsvHint(acctId) {
+  const hintEl = document.getElementById('upload-csv-hint');
+  if (!hintEl) return;
+  if (acctId === '__all__') {
+    hintEl.innerHTML = 'Paste a unified multi-account CSV (<code>Branch,Last4,Ticker,Security Name,Shares,Cost Basis</code>) or click <strong>Choose File</strong>. Uploading replaces holdings only for accounts present in the CSV and leaves other accounts untouched.';
+  } else {
+    hintEl.innerHTML = 'Paste your broker\'s holdings export below, or click <strong>Choose File</strong>. Uploading will replace all current holdings for the selected account.';
+  }
+}
+
 function renderUploadView() {
   const accounts = state.userConfig.accounts;
   const noAccts = document.getElementById('upload-no-accounts');
@@ -2052,7 +2182,7 @@ function renderUploadView() {
     acctWrap.style.display = '';
     const sel = document.getElementById('upload-acct-select');
     const prevVal = sel.value;
-    sel.innerHTML = '<option value="">— select account —</option>';
+    sel.innerHTML = '<option value="">— select account —</option><option value="__all__">All Accounts (Bulk CSV)</option>';
     accounts.forEach(a => {
       const opt = document.createElement('option');
       opt.value = a.id;
@@ -2061,6 +2191,7 @@ function renderUploadView() {
     });
     if (prevVal) sel.value = prevVal;
     csvCard.style.display = sel.value ? '' : 'none';
+    updateUploadCsvHint(sel.value);
   }
 
   renderHoldingsTable();
@@ -2070,6 +2201,7 @@ document.getElementById('upload-acct-select').addEventListener('change', functio
   document.getElementById('upload-csv-card').style.display = this.value ? '' : 'none';
   document.getElementById('upload-error').style.display = 'none';
   document.getElementById('upload-success').style.display = 'none';
+  updateUploadCsvHint(this.value);
 });
 
 document.getElementById('goto-settings-link').addEventListener('click', e => {
@@ -2089,8 +2221,6 @@ document.getElementById('upload-file').addEventListener('change', function () {
 document.getElementById('upload-import-btn').addEventListener('click', () => {
   const acctId = document.getElementById('upload-acct-select').value;
   if (!acctId) return;
-  const account = state.userConfig.accounts.find(a => a.id === acctId);
-  if (!account) return;
 
   const raw = document.getElementById('upload-csv').value.trim();
   const errEl = document.getElementById('upload-error');
@@ -2102,6 +2232,58 @@ document.getElementById('upload-import-btn').addEventListener('click', () => {
 
   const rows = parseCSV(raw);
   if (rows.length === 0) { showError(errEl, 'No data found in the CSV.'); return; }
+
+  if (acctId === '__all__') {
+    const headerMap = buildBulkHoldingsHeaderMap(rows[0]);
+    if (headerMap.error) { showError(errEl, headerMap.error); return; }
+
+    const dataRows = rows.slice(1);
+    if (dataRows.length === 0) { showError(errEl, 'No data rows found (only a header?).'); return; }
+
+    const { valid, errors } = validateBulkHoldingsImport(dataRows, headerMap, state.userConfig.accounts);
+    if (!valid) { showError(errEl, 'Validation errors:\n' + errors.join('\n')); return; }
+
+    const res = applyBulkHoldingsImport(state.holdings, dataRows, headerMap, state.userConfig.accounts);
+    state.holdings = res.holdings;
+    saveData();
+
+    okEl.innerHTML = '';
+    const headline = document.createElement('div');
+    headline.style.fontWeight = '700';
+    headline.textContent = `Imported ${res.totalImported} holding(s) across ${res.updated.length} account(s).`;
+    okEl.appendChild(headline);
+
+    const updLine = document.createElement('div');
+    updLine.style.marginTop = '6px';
+    const updStrong = document.createElement('strong');
+    updStrong.textContent = `Updated (${res.updated.length}): `;
+    updLine.appendChild(updStrong);
+    updLine.appendChild(document.createTextNode(res.updated.map(u => `${u.label} (${u.count})`).join(', ')));
+    okEl.appendChild(updLine);
+
+    const notUpdLine = document.createElement('div');
+    notUpdLine.style.marginTop = '4px';
+    const notUpdStrong = document.createElement('strong');
+    notUpdStrong.textContent = `Not updated (${res.notUpdated.length}): `;
+    notUpdLine.appendChild(notUpdStrong);
+    notUpdLine.appendChild(document.createTextNode(
+      res.notUpdated.length > 0
+        ? res.notUpdated.map(u => u.label).join(', ')
+        : 'All configured accounts updated.'
+    ));
+    okEl.appendChild(notUpdLine);
+
+    okEl.style.display = '';
+    document.getElementById('upload-csv').value = '';
+    document.getElementById('upload-file-name').textContent = '';
+    document.getElementById('upload-file').value = '';
+
+    renderHoldingsTable();
+    return;
+  }
+
+  const account = state.userConfig.accounts.find(a => a.id === acctId);
+  if (!account) return;
 
   const accountKey = formatAccountKey(account.name, account.last4);
   const headerMap  = buildHoldingsHeaderMap(rows[0], account.inputCsvFormat);
@@ -3175,6 +3357,7 @@ renderUploadView();
 window.__investmentLib = {
   parseCSV, parseCSVLine,
   buildHoldingsHeaderMap, validateHoldingsImport, parseHolding,
+  buildBulkHoldingsHeaderMap, resolveAccountForBulkRow, validateBulkHoldingsImport, applyBulkHoldingsImport,
   replaceHoldings, getTrackedTickers,
   computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
   aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary, buildHoldingsTree, buildHistoryTree, toggleSnapshotCollapsed, migrateSnapshots,

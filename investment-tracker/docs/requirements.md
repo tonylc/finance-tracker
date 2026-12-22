@@ -8,6 +8,7 @@ A lightweight, client-side investment portfolio tracker (single-file HTML/JS, no
 - **Account Selection**: Select from configured account profiles displayed with `Branch — Name *last4` labels (or `Name *last4` when no branch is set).
 - **CSV Import**: Import holdings CSVs via file picker or paste using each account's configured column mapping, automatically skipping a leading header row and validating ticker and positive share counts.
 - **Per-Account Replacement**: Uploading holdings for an account replaces all existing holdings for that account while leaving other accounts untouched.
+- **Bulk Multi-Account CSV Upload**: Selecting `All Accounts (Bulk CSV)` imports a unified multi-account holdings CSV (`Branch,Last4,Ticker,Security Name,Shares,Cost Basis`), matching each row to its configured account by `last4` (using optional `Branch` to disambiguate collisions), replacing holdings only for accounts present in the CSV while leaving other accounts untouched, and displaying a post-import summary of updated vs. not-updated configured accounts.
 - **Current Holdings (Grouped & Sorted)**: Aggregate duplicate tax lots per `(account, ticker)` and display Current Holdings organized by branch/brokerage → account → ticker, sorted alphabetically at every level (branches, accounts, tickers, and account chips), with branch and account cost-basis subtotals and per-account clear buttons.
 
 ### 2. Portfolio

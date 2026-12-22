@@ -189,3 +189,64 @@ test.describe('Holdings Upload', () => {
     await expect(page.locator('#upload-holdings-tbody')).toContainText('BND');
   });
 });
+
+test.describe('Bulk Holdings Upload', () => {
+  test('selecting All Accounts (Bulk CSV) replaces only included accounts and displays updated vs not-updated summary', async ({ page }) => {
+    const vgAcct = { id: 'vg-1', branch: 'Vanguard',  name: 'Brokerage',  last4: '1234', inputCsvFormat: ['ticker', 'security_name', 'shares', 'cost_basis'] };
+    const mlAcct = { id: 'ml-1', branch: 'Merrill',   name: 'CMA',        last4: '9012', inputCsvFormat: ['ticker', 'security_name', 'shares', 'cost_basis'] };
+    const rhAcct = { id: 'rh-1', branch: 'Robinhood', name: 'Individual', last4: '5678', inputCsvFormat: ['ticker', 'security_name', 'shares', 'cost_basis'] };
+    await seedAccounts(page, [vgAcct, mlAcct, rhAcct]);
+    await seedHoldings(page, [
+      { id: 'h-old-vg', accountKey: 'Brokerage *1234',  ticker: 'OLD',  securityName: '', shares: 5,  costBasis: 500 },
+      { id: 'h-keep',   accountKey: 'Individual *5678', ticker: 'AAPL', securityName: '', shares: 10, costBasis: 1500 },
+    ]);
+    await page.goto('index.html');
+    await goToView(page, 'upload');
+
+    await page.selectOption('#upload-acct-select', '__all__');
+    const bulkCsv = [
+      'Branch,Last4,Ticker,Security Name,Shares,Cost Basis',
+      'Vanguard,1234,VTI,Total Stock Market ETF,100,21500',
+      'Vanguard,1234,BND,Total Bond Market ETF,50,3650',
+      'Merrill,9012,QQQ,Invesco QQQ,20,8000',
+    ].join('\n');
+    await page.fill('#upload-csv', bulkCsv);
+    await page.click('#upload-import-btn');
+
+    await expect(page.locator('#upload-success')).toBeVisible();
+    await expect(page.locator('#upload-success')).toContainText('Updated');
+    await expect(page.locator('#upload-success')).toContainText('Merrill — CMA *9012 (1)');
+    await expect(page.locator('#upload-success')).toContainText('Vanguard — Brokerage *1234 (2)');
+    await expect(page.locator('#upload-success')).toContainText('Not updated');
+    await expect(page.locator('#upload-success')).toContainText('Robinhood — Individual *5678');
+
+    // Old Vanguard holding replaced, new Vanguard + Merrill added, Robinhood untouched
+    await expect(page.locator('#upload-holdings-tbody')).not.toContainText('OLD');
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('VTI');
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('BND');
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('QQQ');
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('AAPL');
+  });
+
+  test('bulk CSV with an unrecognized account shows a validation error and leaves existing holdings untouched', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await seedHoldings(page, [
+      { id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VTI', securityName: '', shares: 100, costBasis: 21500 },
+    ]);
+    await page.goto('index.html');
+    await goToView(page, 'upload');
+
+    await page.selectOption('#upload-acct-select', '__all__');
+    const badBulkCsv = [
+      'Branch,Last4,Ticker,Security Name,Shares,Cost Basis',
+      'Vanguard,9999,BND,Total Bond,50,3650',
+    ].join('\n');
+    await page.fill('#upload-csv', badBulkCsv);
+    await page.click('#upload-import-btn');
+
+    await expect(page.locator('#upload-error')).toBeVisible();
+    await expect(page.locator('#upload-error')).toContainText('9999');
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('VTI');
+    await expect(page.locator('#upload-holdings-tbody')).not.toContainText('BND');
+  });
+});
