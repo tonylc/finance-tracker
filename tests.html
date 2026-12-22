@@ -1261,6 +1261,21 @@ function runTests() {
       assertEqual(normalizePayee('CAFE &amp; BAKERY #12'), 'CAFE & BAKERY');
       assertEqual(normalizePayee('BREAD &AMP; COFFEE'), 'BREAD & COFFEE');
     });
+
+    test('strips ACH/checking IDs, confirmation numbers, and inline dates while keeping DES prefix', () => {
+      assertEqual(
+        normalizePayee('ACME CORP DES:PAYROLL ID:000170905 INDN:JANE DOE CO ID:J770493581 PPD'),
+        'ACME CORP DES:PAYROLL'
+      );
+      assertEqual(
+        normalizePayee('Online Banking transfer from SAV Confirmation# 5319365554'),
+        'ONLINE BANKING TRANSFER FROM SAV'
+      );
+      assertEqual(
+        normalizePayee('DIGITAL WALLET SENT MONEY 12/16 PMNT SENT ANYTOWN CA'),
+        'DIGITAL WALLET SENT MONEY'
+      );
+    });
   });
 
   // ── applyPayeeRules ───────────────────────────────────────────────────────
@@ -1349,6 +1364,16 @@ function runTests() {
       const txs = Array.from({ length: 6 }, () => ({ description: 'CAFE &amp; COFFEE #10', category: 'Coffee / Bakery' }));
       const candidates = discoverPayeeCandidates(txs, { 'Coffee / Bakery': ['CAFE & COFFEE'] });
       assertEqual(candidates.length, 0);
+    });
+
+    test('groups recurring checking/ACH transactions with unique IDs into a single discovered candidate', () => {
+      const txs = Array.from({ length: 5 }, (_, i) => ({
+        description: `FIRST BANK DES:MORTGAGE ID:M100000000${i} INDN:JANE DOE CO ID:999999999${i} WEB`,
+        category: 'Bills',
+      }));
+      const candidates = discoverPayeeCandidates(txs, {});
+      assertEqual(candidates.length, 1);
+      assertEqual(candidates[0], { pattern: 'FIRST BANK DES:MORTGAGE', category: 'Bills', count: 5 });
     });
   });
 

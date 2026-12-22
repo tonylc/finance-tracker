@@ -32,5 +32,5 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 
 ### 4. Settings
 - **Account Profiles**: Add, edit, and delete account profiles with `last4` validation, account type (`credit` / `bank`), column format validation, optional amount sign inversion (`-amount`), and automatic `accountKey` cascade across stored transactions when an account's name or `last4` is changed.
-- **Payee Auto-Categorize Rules**: Manage payee rules per category (stored uppercase with case-insensitive, whitespace-normalized deduplication), export/import rules JSON, and discover candidate rules from existing categorized transactions.
+- **Payee Auto-Categorize Rules**: Manage payee rules per category (stored uppercase with case-insensitive, whitespace-normalized deduplication), export/import rules JSON, and discover candidate rules from existing categorized credit card and checking/ACH transactions.
 - **Settings & Full Backup Export/Import**: Export/import settings-only JSON or full backups (accounts + payee rules + transactions).

@@ -2831,6 +2831,11 @@ function normalizePayee(description) {
   if (typeof description !== 'string') return '';
   let s = description.replace(/&amp;/gi, '&').replace(/\s+/g, ' ').toUpperCase().trim();
   s = s.replace(/^(?:SQ \*|TST\*\s*|SNACK\*\s*|DD \*|PY \*|PAR\*|SPO\*|UEP\*|CKE\*|FSP\*|BM \*|FP\*|SP |MEN\d+\s+)/, '');
+  s = s.replace(/\s+ID:.*$/, '');
+  s = s.replace(/\s+INDN:.*$/, '');
+  s = s.replace(/\s+CO\s+ID:.*$/, '');
+  s = s.replace(/\s+CONFIRMATION#.*$/, '');
+  s = s.replace(/\s+\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b.*$/, '');
   s = s.replace(/ - .*$/, '');
   s = s.replace(/\s+#\d+.*$/, '');
   s = s.replace(/\s+STORE\s+\d+.*$/, '');
