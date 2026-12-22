@@ -288,6 +288,8 @@
   .div-classify-chip:hover { background: #fff3e0; }
   .div-delta-pos { color: #2e7d32; font-weight: 600; }
   .div-delta-neg { color: #c62828; font-weight: 600; }
+  .div-cap-tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; background: #eef0f8; color: #3949ab; }
+  .div-sector-stocks { font-weight: 700; color: #1a1a2e; font-size: 12px; }
 
   /* ── Spinner ── */
   .spinner {
@@ -631,6 +633,7 @@
             <thead>
               <tr>
                 <th>Company</th>
+                <th>Cap</th>
                 <th style="text-align:right;">Direct</th>
                 <th style="text-align:right;">Via Funds</th>
                 <th style="text-align:right;">Total Exposure</th>
@@ -677,6 +680,7 @@
                 <th style="text-align:right;">Your Equities %</th>
                 <th style="text-align:right;">S&amp;P 500 %</th>
                 <th style="text-align:right;">Delta</th>
+                <th>Contributors</th>
               </tr>
             </thead>
             <tbody id="div-sectors-tbody"></tbody>
@@ -1628,6 +1632,7 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
   const geoMap = new Map();
   const capMap = new Map([['Large', 0], ['Mid', 0], ['Small', 0]]);
   const sectorMap = new Map(GICS_SECTORS.map(s => [s, 0]));
+  const sectorContribMap = new Map(GICS_SECTORS.map(s => [s, []]));
   const companyMap = new Map();
   const wrapperMap = new Map();
   const unclassifiedRaw = [];
@@ -1639,6 +1644,7 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
       companyMap.set(companyKey, {
         company: companyKey,
         name: (p && p.name) || fallbackName || companyKey,
+        cap: (p && p.cap) || null,
         directValue: 0,
         fundValue: 0,
         totalValue: 0,
@@ -1693,9 +1699,13 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
       if (isEquity) {
         equityValue += value;
         if (profile.cap && capMap.has(profile.cap)) addToMap(capMap, profile.cap, value);
-        if (profile.sector && sectorMap.has(profile.sector)) addToMap(sectorMap, profile.sector, value);
+        if (profile.sector && sectorMap.has(profile.sector)) {
+          addToMap(sectorMap, profile.sector, value);
+          sectorContribMap.get(profile.sector).push({ ticker, type: 'stock', value });
+        }
       }
       const cEntry = ensureCompany(canonKey, profile.name);
+      if (!cEntry.cap && profile.cap) cEntry.cap = profile.cap;
       cEntry.directValue += value;
       cEntry.totalValue += value;
       cEntry.sources.add(ticker);
@@ -1703,7 +1713,11 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
       if (isEquity) {
         equityValue += value;
         for (const [sec, w] of Object.entries(profile.sectors || {})) {
-          if (sectorMap.has(sec) && w > 0) addToMap(sectorMap, sec, value * w);
+          if (sectorMap.has(sec) && w > 0) {
+            const contrib = value * w;
+            addToMap(sectorMap, sec, contrib);
+            sectorContribMap.get(sec).push({ ticker, type: 'fund', value: contrib });
+          }
         }
         for (const [cap, w] of Object.entries(profile.capWeights || {})) {
           if (capMap.has(cap) && w > 0) addToMap(capMap, cap, value * w);
@@ -1749,13 +1763,17 @@ function computePortfolioDiversity(positions = [], customProfiles = {}, defaultP
     const value = sectorMap.get(sector) || 0;
     const pctOfEquities = pct(value, equityValue);
     const benchmarkPct = SP500_SECTOR_BENCHMARK[sector] || 0;
-    return { sector, value, pctOfEquities, benchmarkPct, deltaPct: pctOfEquities - benchmarkPct };
+    const contributors = (sectorContribMap.get(sector) || [])
+      .map(c => ({ ticker: c.ticker, type: c.type, value: c.value, pctOfSector: pct(c.value, value) }))
+      .sort((a, b) => b.value - a.value || a.ticker.localeCompare(b.ticker));
+    return { sector, value, pctOfEquities, benchmarkPct, deltaPct: pctOfEquities - benchmarkPct, contributors };
   }).sort((a, b) => b.value - a.value || b.benchmarkPct - a.benchmarkPct);
 
   const companyExposures = [...companyMap.values()]
     .map(c => ({
       company: c.company,
       name: c.name,
+      cap: c.cap || null,
       directValue: c.directValue,
       fundValue: c.fundValue,
       totalValue: c.totalValue,
@@ -2494,6 +2512,7 @@ function renderDiversityView() {
     const widthPct = Math.min(100, c.pctOfPortfolio * 2.5);
     return `<tr>
       <td><strong>${escapeHtmlAttr(c.company)}</strong> <span style="color:#666;font-size:12px;">${escapeHtmlAttr(c.name !== c.company ? c.name : '')}</span>${badge}</td>
+      <td>${c.cap ? `<span class="div-cap-tag">${escapeHtmlAttr(c.cap)}</span>` : '—'}</td>
       <td class="td-num">${c.directValue > 0 ? fmtDisplayCurrency(c.directValue, hide) : '—'}</td>
       <td class="td-num">${c.fundValue > 0 ? fmtDisplayCurrency(c.fundValue, hide) : '—'}</td>
       <td class="td-num"><strong>${fmtDisplayCurrency(c.totalValue, hide)}</strong></td>
@@ -2511,6 +2530,7 @@ function renderDiversityView() {
     const otherPct = (div.otherFundConstituentsValue / div.totalValue) * 100;
     compRows.push(`<tr style="color:#666;background:#fafafa;">
       <td><em>Other Diversified Fund Constituents</em></td>
+      <td>—</td>
       <td class="td-num">—</td>
       <td class="td-num">${fmtDisplayCurrency(div.otherFundConstituentsValue, hide)}</td>
       <td class="td-num">${fmtDisplayCurrency(div.otherFundConstituentsValue, hide)}</td>
@@ -2518,7 +2538,7 @@ function renderDiversityView() {
       <td class="div-sources">Broad index tail</td>
     </tr>`);
   }
-  document.getElementById('div-companies-tbody').innerHTML = compRows.join('') || '<tr><td colspan="6" class="empty-state">No equity company exposures found.</td></tr>';
+  document.getElementById('div-companies-tbody').innerHTML = compRows.join('') || '<tr><td colspan="7" class="empty-state">No equity company exposures found.</td></tr>';
 
   // 2. Overlapping Wrapper & Share-Class Groups
   const wrapCard = document.getElementById('div-wrappers-card');
@@ -2538,12 +2558,19 @@ function renderDiversityView() {
   document.getElementById('div-sectors-tbody').innerHTML = div.sectors.map(s => {
     const deltaSign = s.deltaPct > 0.05 ? '+' : '';
     const deltaCls  = s.deltaPct >= 5 ? 'div-delta-pos' : (s.deltaPct <= -5 ? 'div-delta-neg' : '');
+    const stocks = (s.contributors || []).filter(c => c.type === 'stock').map(c => escapeHtmlAttr(c.ticker));
+    const funds  = (s.contributors || []).filter(c => c.type === 'fund').map(c => escapeHtmlAttr(c.ticker));
+    const parts  = [];
+    if (stocks.length > 0) parts.push(`<span class="div-sector-stocks">${stocks.join(', ')}</span>`);
+    if (funds.length > 0)  parts.push(`<span class="div-sources">${funds.join(', ')}</span>`);
+    const contribHtml = parts.length > 0 ? parts.join(' <span style="color:#bbb;">·</span> ') : '—';
     return `<tr>
       <td><strong>${escapeHtmlAttr(s.sector)}</strong></td>
       <td class="td-num">${fmtDisplayCurrency(s.value, hide)}</td>
       <td class="td-num">${fmtWeightPct(s.pctOfEquities)}</td>
       <td class="td-num" style="color:#777;">${fmtWeightPct(s.benchmarkPct)}</td>
       <td class="td-num ${deltaCls}">${deltaSign}${fmtWeightPct(s.deltaPct)}</td>
+      <td>${contribHtml}</td>
     </tr>`;
   }).join('');
 

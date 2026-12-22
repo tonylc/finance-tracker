@@ -27,19 +27,24 @@ test.describe('Diversity View', () => {
     await expect(page.locator('#div-classified-pct')).toContainText('100.0%');
     await expect(page.locator('#div-unclassified-alert')).not.toBeVisible();
 
-    // Look-through company row combines direct AAPL + VOO/VFIAX ETF exposure
+    // Look-through company row combines direct AAPL + VOO/VFIAX ETF exposure and shows market cap
     await expect(page.locator('#div-companies-tbody')).toContainText('AAPL');
     await expect(page.locator('#div-companies-tbody')).toContainText('VFIAX');
     await expect(page.locator('#div-companies-tbody')).toContainText('VOO');
+    const aaplRow = page.locator('#div-companies-tbody tr', { hasText: 'AAPL' }).first();
+    await expect(aaplRow).toContainText('Large');
 
     // Wrapper group surfaces VOO + VFIAX ($7,500.00 / 75.0%)
     await expect(page.locator('#div-wrappers-tbody')).toContainText('VFIAX');
     await expect(page.locator('#div-wrappers-tbody')).toContainText('VOO');
     await expect(page.locator('#div-wrappers-tbody')).toContainText('75.0%');
 
-    // Sector, Asset Class, and Geography tables render
-    await expect(page.locator('#div-sectors-tbody')).toContainText('Information Technology');
-    await expect(page.locator('#div-sectors-tbody')).toContainText('Energy');
+    // Sector, Asset Class, and Geography tables render (including sector contributors)
+    const techSectorRow = page.locator('#div-sectors-tbody tr', { hasText: 'Information Technology' });
+    await expect(techSectorRow).toContainText('AAPL');
+    await expect(techSectorRow).toContainText('VOO');
+    const energySectorRow = page.locator('#div-sectors-tbody tr', { hasText: 'Energy' });
+    await expect(energySectorRow).toContainText('SHEL');
     await expect(page.locator('#div-asset-tbody')).toContainText('Equity');
     await expect(page.locator('#div-asset-tbody')).toContainText('Cash');
     await expect(page.locator('#div-geo-tbody')).toContainText('US');
@@ -85,6 +90,8 @@ test.describe('Diversity View', () => {
     await expect(page.locator('#div-unclassified-alert')).not.toBeVisible();
     await expect(page.locator('#div-classified-pct')).toContainText('100.0%');
     await expect(page.locator('#div-companies-tbody')).toContainText('NEWCO');
+    await expect(page.locator('#div-companies-tbody tr', { hasText: 'NEWCO' })).toContainText('Mid');
+    await expect(page.locator('#div-sectors-tbody tr', { hasText: 'Health Care' })).toContainText('NEWCO');
 
     // Reload and verify custom profile persisted in localStorage
     await page.reload();

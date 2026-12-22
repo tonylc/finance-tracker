@@ -1333,6 +1333,35 @@ function runTests() {
         assert(resolveTickerProfile(t, {}, DEFAULT_TICKER_PROFILES) !== null, `expected built-in profile for ${t}`);
       }
     });
+
+    test('attaches market cap to companyExposures and contributing stocks/funds to each sector', () => {
+      const positions = [
+        { ticker: 'VOO',  shares: 10, price: 100, value: 1000 },
+        { ticker: 'AAPL', shares: 3,  price: 100, value: 300 },
+        { ticker: 'COIN', shares: 2,  price: 100, value: 200 },
+      ];
+      const res = computePortfolioDiversity(positions, {}, testProfiles);
+
+      const aapl = res.companyExposures.find(c => c.company === 'AAPL');
+      const coin = res.companyExposures.find(c => c.company === 'COIN');
+      assertEqual(aapl.cap, 'Large');
+      assertEqual(coin.cap, 'Mid');
+
+      const tech = res.sectors.find(s => s.sector === 'Information Technology');
+      assertEqual(tech.contributors.length, 2);
+      assertEqual(tech.contributors[0].ticker, 'VOO');
+      assertEqual(tech.contributors[0].type, 'fund');
+      assertEqual(tech.contributors[0].value, 600);
+      assertEqual(tech.contributors[1].ticker, 'AAPL');
+      assertEqual(tech.contributors[1].type, 'stock');
+      assertEqual(tech.contributors[1].value, 300);
+
+      const fin = res.sectors.find(s => s.sector === 'Financials');
+      assertEqual(fin.contributors, [{ ticker: 'COIN', type: 'stock', value: 200, pctOfSector: 100 }]);
+
+      const energy = res.sectors.find(s => s.sector === 'Energy');
+      assertEqual(energy.contributors, []);
+    });
   });
 
   // ══ §parseCSV ════════════════════════════════════════════════════════════
