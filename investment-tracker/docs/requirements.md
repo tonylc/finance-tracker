@@ -18,7 +18,7 @@ A lightweight, client-side investment portfolio tracker (single-file HTML/JS, no
 - **Save Snapshot**: Persist a self-contained account-level networth snapshot to History.
 
 ### 3. Diversity
-- **Look-Through Company & Wrapper X-Ray**: Combine direct stock holdings with ETF/fund top-constituent weights and canonical share-class/proxy mappings to display all single-company concentrations (top 10 visible by default with a collapsible drawer for the rest), market-cap tier (`Large` / `Mid` / `Small`), and multi-ticker wrapper groups.
+- **Look-Through Company & Wrapper X-Ray**: Combine direct stock holdings with ETF/fund top-constituent weights and canonical share-class/proxy mappings to display all single-company concentrations (top 10 visible by default with a collapsible drawer for the rest), market-cap tier (`Large` / `Mid` / `Small`), multi-ticker wrapper groups, and exact `Cost Basis`, `Net Gain`, and `Return %` for direct holdings (via an indented Direct sub-row when a company also has fund exposure) and wrapper groups.
 - **Sector, Asset Class, Geography & Market-Cap Breakdowns**: Display look-through GICS sector weights vs. S&P 500 benchmark deltas with contributing stocks and funds per sector, asset class allocation, U.S. vs. International split, and Large/Mid/Small market-cap exposure.
 - **Unclassified Ticker Workflow & Custom Security Profiles**: Flag holdings missing a security profile, allow inline creation/override (`stock`, `proxy`, `fund`, `cash`) and JSON export/import of custom profiles persisted in `localStorage` and full backups.
 

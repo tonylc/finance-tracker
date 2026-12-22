@@ -1533,6 +1533,47 @@ function runTests() {
       const energy = res.sectors.find(s => s.sector === 'Energy');
       assertEqual(energy.contributors, []);
     });
+
+    test('computes directCostBasis, directGain, directGainPct for direct stocks and costBasis/gain for wrapper groups', () => {
+      const testProfiles = {
+        VOO:   { type: 'fund',  name: 'S&P 500 ETF', assetClass: 'Equity', geography: 'US', sectors: { 'Information Technology': 0.5 }, capWeights: { Large: 1.0 }, topHoldings: { AAPL: 0.2, MSFT: 0.2 } },
+        VFIAX: { type: 'proxy', name: 'S&P 500 Adm', proxyTicker: 'VOO' },
+        AAPL:  { type: 'stock', name: 'Apple Inc',   assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large', company: 'AAPL' },
+        SHEL:  { type: 'stock', name: 'Shell PLC',   assetClass: 'Equity', geography: 'International', sector: 'Energy', cap: 'Large', company: 'SHEL' },
+      };
+      const positions = [
+        { ticker: 'VOO',   shares: 10, price: 500, value: 5000, costBasis: 4000 },
+        { ticker: 'VFIAX', shares: 5,  price: 500, value: 2500, costBasis: 2000 },
+        { ticker: 'AAPL',  shares: 5,  price: 200, value: 1000, costBasis: 800  },
+        { ticker: 'SHEL',  shares: 10, price: 100, value: 1000, costBasis: 1200 },
+      ];
+      const res = computePortfolioDiversity(positions, {}, testProfiles);
+
+      // Mixed (direct + fund): AAPL has directCostBasis=800, directGain=+200 (+25%)
+      const aapl = res.companyExposures.find(c => c.company === 'AAPL');
+      assertEqual(aapl.directCostBasis, 800);
+      assertEqual(aapl.directGain, 200);
+      assertEqual(aapl.directGainPct, 25);
+      assertEqual(aapl.directSources, ['AAPL']);
+
+      // Direct-only: SHEL has negative gain (-200 / -16.6667%)
+      const shel = res.companyExposures.find(c => c.company === 'SHEL');
+      assertEqual(shel.directCostBasis, 1200);
+      assertEqual(shel.directGain, -200);
+      assertEqual(shel.fundValue, 0);
+
+      // Fund-only: MSFT has no direct cost basis or gain
+      const msft = res.companyExposures.find(c => c.company === 'MSFT');
+      assertEqual(msft.directCostBasis, 0);
+      assertEqual(msft.directGain, null);
+      assertEqual(msft.directGainPct, null);
+
+      // Wrapper group (VOO + VFIAX): value=7500, costBasis=6000, gain=1500 (+25%)
+      const vooWrap = res.wrapperGroups.find(w => w.canonicalKey === 'VOO');
+      assertEqual(vooWrap.costBasis, 6000);
+      assertEqual(vooWrap.gain, 1500);
+      assertEqual(vooWrap.gainPct, 25);
+    });
   });
 
   // ══ §partitionCompanyExposures ═══════════════════════════════════════════

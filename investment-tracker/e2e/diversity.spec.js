@@ -161,4 +161,48 @@ test.describe('Diversity View', () => {
     await expect(page.locator('#div-companies-tbody tr.div-company-row')).toHaveCount(10);
     await expect(page.locator('#div-companies-tbody')).not.toContainText('COST');
   });
+
+  test('shows Cost Basis and Net Gain on direct-only rows, indented Direct sub-rows for mixed holdings, and wrapper groups while respecting Privacy Mode', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await seedHoldings(
+      page,
+      [
+        { id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VOO',   securityName: 'Vanguard S&P 500 ETF', shares: 10, costBasis: 4000 },
+        { id: 'h2', accountKey: 'Vanguard *1234', ticker: 'VFIAX', securityName: 'Vanguard 500 Admiral', shares: 5,  costBasis: 2000 },
+        { id: 'h3', accountKey: 'Vanguard *1234', ticker: 'AAPL',  securityName: 'Apple Inc',            shares: 5,  costBasis: 800  },
+        { id: 'h4', accountKey: 'Vanguard *1234', ticker: 'SHEL',  securityName: 'Shell PLC',            shares: 10, costBasis: 800  },
+      ],
+      { fetchedAt: '2026-05-21', prices: { VOO: 500, VFIAX: 500, AAPL: 200, SHEL: 100 } }
+    );
+    await page.goto('index.html');
+    await goToView(page, 'diversity');
+
+    // Direct-only SHEL: value $1,000, costBasis $800, gain +$200 (+25.00%) on main row
+    const shelRow = page.locator('#div-companies-tbody tr.div-company-row', { hasText: 'SHEL' });
+    await expect(shelRow).toContainText('$800.00');
+    await expect(shelRow).toContainText('$200.00');
+    await expect(shelRow).toContainText('+25.00%');
+
+    // Mixed AAPL (direct + VOO/VFIAX): indented Direct sub-row shows direct costBasis $800 and gain +$200 (+25.00%)
+    const aaplDirectRow = page.locator('#div-companies-tbody tr.div-company-direct-subrow', { hasText: 'AAPL' });
+    await expect(aaplDirectRow).toBeVisible();
+    await expect(aaplDirectRow).toContainText('$800.00');
+    await expect(aaplDirectRow).toContainText('$200.00');
+    await expect(aaplDirectRow).toContainText('+25.00%');
+
+    // Wrapper group VOO + VFIAX: costBasis $6,000, gain +$1,500 (+25.00%)
+    const vooWrapRow = page.locator('#div-wrappers-tbody tr', { hasText: 'VOO' });
+    await expect(vooWrapRow).toContainText('$6,000.00');
+    await expect(vooWrapRow).toContainText('$1,500.00');
+    await expect(vooWrapRow).toContainText('+25.00%');
+
+    // Privacy Mode hides dollar Cost Basis / Net Gain but keeps +25.00% visible
+    await page.locator('#div-total-value-stat').dblclick();
+    await expect(shelRow).not.toContainText('$800.00');
+    await expect(shelRow).toContainText('+25.00%');
+    await expect(aaplDirectRow).not.toContainText('$800.00');
+    await expect(aaplDirectRow).toContainText('+25.00%');
+    await expect(vooWrapRow).not.toContainText('$6,000.00');
+    await expect(vooWrapRow).toContainText('+25.00%');
+  });
 });
