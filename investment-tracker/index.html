@@ -1327,10 +1327,10 @@ function parseHideBalancesFlag(raw) {
 }
 
 function partitionCompanyExposures(exposures, topLimit = 10) {
-  const list = Array.isArray(exposures) ? exposures : [];
+  const directOnly = (Array.isArray(exposures) ? exposures : []).filter(c => c && c.directValue > 0);
   return {
-    visible: list.slice(0, topLimit),
-    hidden: list.slice(topLimit).filter(c => c && c.directValue > 0),
+    visible: directOnly.slice(0, topLimit),
+    hidden: directOnly.slice(topLimit),
   };
 }
 

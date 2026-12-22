@@ -1621,17 +1621,18 @@ function runTests() {
       assertEqual(hidden.length, 0);
     });
 
-    test('excludes fund-only exposures (directValue === 0) from hidden drawer', () => {
+    test('excludes fund-only exposures (directValue === 0) from both visible top 10 and hidden drawer', () => {
       const items = [
-        ...Array.from({ length: 10 }, (_, i) => ({ company: `TOP${i + 1}`, directValue: 100, totalValue: 1000 - i * 10 })),
-        { company: 'DIRECT1', directValue: 50, fundValue: 0,  totalValue: 50 },
-        { company: 'FUND1',   directValue: 0,  fundValue: 40, totalValue: 40 },
-        { company: 'DIRECT2', directValue: 30, fundValue: 10, totalValue: 40 },
-        { company: 'FUND2',   directValue: 0,  fundValue: 20, totalValue: 20 },
+        { company: 'FUND_TOP', directValue: 0,   fundValue: 2000, totalValue: 2000 },
+        ...Array.from({ length: 10 }, (_, i) => ({ company: `DIRECT${i + 1}`, directValue: 100, totalValue: 1000 - i * 10 })),
+        { company: 'FUND_TAIL', directValue: 0,  fundValue: 40,   totalValue: 40 },
+        { company: 'DIRECT11',  directValue: 30, fundValue: 10,   totalValue: 40 },
       ];
       const { visible, hidden } = partitionCompanyExposures(items, 10);
       assertEqual(visible.length, 10);
-      assertEqual(hidden.map(c => c.company), ['DIRECT1', 'DIRECT2']);
+      assertEqual(visible[0].company, 'DIRECT1');
+      assertEqual(visible[9].company, 'DIRECT10');
+      assertEqual(hidden.map(c => c.company), ['DIRECT11']);
     });
 
     test('handles empty or null input without mutating input array', () => {

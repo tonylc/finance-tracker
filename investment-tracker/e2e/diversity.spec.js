@@ -124,7 +124,7 @@ test.describe('Diversity View', () => {
   });
 
   test('when more than 10 company exposures exist, shows top 10 by default and toggles only direct holdings in the extra drawer', async ({ page }) => {
-    const tickers = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AVGO', 'TSLA', 'JPM', 'LLY', 'UNH', 'XOM', 'COST'];
+    const tickers = ['AAPL', 'SHEL', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AVGO', 'TSLA', 'JPM', 'LLY', 'UNH', 'XOM', 'COST'];
     const holdings = [
       ...tickers.map((t, i) => ({
         id: `h${i + 1}`,
@@ -134,10 +134,10 @@ test.describe('Diversity View', () => {
         shares: 10,
         costBasis: (tickers.length - i) * 100,
       })),
-      // Small VOO position adds fund-only constituents (e.g. BRK.B) outside the top 10
-      { id: 'h-voo', accountKey: 'Vanguard *1234', ticker: 'VOO', securityName: 'Vanguard S&P 500 ETF', shares: 1, costBasis: 40 },
+      // Large VOO holding creates fund-only MSFT exposure that would otherwise rank inside the top 10
+      { id: 'h-voo', accountKey: 'Vanguard *1234', ticker: 'VOO', securityName: 'Vanguard S&P 500 ETF', shares: 100, costBasis: 40000 },
     ];
-    const prices = { VOO: 50 };
+    const prices = { VOO: 500 };
     tickers.forEach((t, i) => { prices[t] = (tickers.length - i) * 10; });
 
     await seedAccounts(page, [VANGUARD_ACCOUNT]);
@@ -145,20 +145,21 @@ test.describe('Diversity View', () => {
     await page.goto('index.html');
     await goToView(page, 'diversity');
 
-    // Top 10 visible by default; only the 3 remaining direct holdings (UNH, XOM, COST) are in the drawer — fund-only BRK.B is excluded
+    // Top 10 direct holdings visible by default; fund-only MSFT excluded from both top 10 and drawer
     await expect(page.locator('#div-companies-tbody tr.div-company-row')).toHaveCount(10);
     await expect(page.locator('#div-companies-tbody')).toContainText('AAPL');
+    await expect(page.locator('#div-companies-tbody')).not.toContainText('MSFT');
     await expect(page.locator('#div-companies-tbody')).not.toContainText('COST');
     await expect(page.locator('#div-companies-drawer-toggle')).toBeVisible();
     await expect(page.locator('#div-companies-drawer-toggle')).toContainText('Show 3 more');
 
-    // Open drawer — all 13 direct holdings visible, fund-only BRK.B still excluded
+    // Open drawer — all 13 direct holdings visible, fund-only MSFT still excluded
     await page.click('#div-companies-drawer-toggle');
     await expect(page.locator('#div-companies-tbody tr.div-company-row')).toHaveCount(13);
     await expect(page.locator('#div-companies-tbody')).toContainText('UNH');
     await expect(page.locator('#div-companies-tbody')).toContainText('XOM');
     await expect(page.locator('#div-companies-tbody')).toContainText('COST');
-    await expect(page.locator('#div-companies-tbody')).not.toContainText('BRK.B');
+    await expect(page.locator('#div-companies-tbody')).not.toContainText('MSFT');
     await expect(page.locator('#div-companies-drawer-toggle')).toContainText('Hide 3');
 
     // Close drawer — back to top 10
