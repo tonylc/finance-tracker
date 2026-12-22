@@ -82,7 +82,7 @@ function runTests() {
     return;
   }
   const {
-    parseCSV, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
+    parseCSV, isHeaderRow, isSummaryRow, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
     parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount,
     aggregateByCategory, totalSpend, cycleCategoryByKey, nextAccountFilter,
     validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList, sortByDateDesc, sortByDateAsc, filterBySearch,
@@ -571,6 +571,53 @@ function runTests() {
   // ══════════════════════════════════════════════════════════════════════════
   // Shared — Import Pipeline  (§2.1 Load · §2.3 Categorize · §2.5 Settings)
   // ══════════════════════════════════════════════════════════════════════════
+
+  // ── isHeaderRow ───────────────────────────────────────────────────────────
+  suite('isHeaderRow', () => {
+    test('detects canonical Load header row', () => {
+      const map = { date: 0, description: 1, amount: 2, category: 3, fix: 4 };
+      assert(isHeaderRow(['Date', 'Description', 'Amount', 'Category', 'Fix'], map));
+    });
+
+    test('detects real bank header rows with custom column names (Transaction Date, Posted Date, Payee, Debit/Credit)', () => {
+      const chaseMap = { date: 0, description: 2, amount: 5 };
+      assert(isHeaderRow(['Transaction Date', 'Post Date', 'Description', 'Category', 'Type', 'Amount', 'Memo'], chaseMap));
+
+      const bofaMap = { date: 0, description: 2, amount: 4 };
+      assert(isHeaderRow(['Posted Date', 'Reference Number', 'Payee', 'Address', 'Amount'], bofaMap));
+
+      const citiMap = { date: 1, description: 2, debit_amount: 3, credit_amount: 4 };
+      assert(isHeaderRow(['Status', 'Date', 'Description', 'Debit', 'Credit', 'Member Name'], citiMap));
+    });
+
+    test('returns false for normal transaction data rows', () => {
+      const map = { date: 0, description: 1, amount: 2 };
+      assert(!isHeaderRow(['2026-10-01', 'Coffee Shop', '-4.50'], map));
+      assert(!isHeaderRow(['10/01/2026', 'Grocery Store', '82.15'], map));
+    });
+
+    test('returns false for malformed data rows so validation errors are not swallowed', () => {
+      const map = { date: 0, description: 1, amount: 2 };
+      assert(!isHeaderRow(['not-a-date', 'Coffee Shop', '-4.50'], map));
+      assert(!isHeaderRow(['2026-10-01', 'Coffee Shop', 'not-a-number'], map));
+    });
+  });
+
+  // ── isSummaryRow ──────────────────────────────────────────────────────────
+  suite('isSummaryRow', () => {
+    test('detects a top summary row containing only a single number or currency value', () => {
+      assert(isSummaryRow(['', '', '-91.82', '', '']));
+      assert(isSummaryRow(['-$1,234.56']));
+      assert(isSummaryRow(['', '$500.00', '']));
+    });
+
+    test('returns false for header rows, multi-cell rows, empty rows, or non-numeric single cells', () => {
+      assert(!isSummaryRow(['Date', 'Description', 'Amount', 'Category', 'Fix']));
+      assert(!isSummaryRow(['2026-01-10', 'Coffee', '-4.50', 'Coffee / Bakery', 'false']));
+      assert(!isSummaryRow(['', '', '']));
+      assert(!isSummaryRow(['', 'Total', '']));
+    });
+  });
 
   // ── parseCSV ──────────────────────────────────────────────────────────────
   suite('parseCSV', () => {

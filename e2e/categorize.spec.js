@@ -38,6 +38,26 @@ test.describe('CSV Import', () => {
   });
 });
 
+test.describe('CSV File Upload', () => {
+  test('uploading a raw bank .csv file with custom headers directly loads transactions for review', async ({ page }) => {
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.click('[data-view="categorize"]');
+    await page.selectOption('#cat-acct-profile', ACCOUNT.id);
+
+    const bankCsv = 'Posted Date,Payee,Category,Amount\n2026-01-15,Coffee Roasters,,-4.50\n2026-01-20,Whole Foods,,-87.32\n';
+    await page.setInputFiles('#cat-file-input', {
+      name: 'bank-export.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(bankCsv, 'utf8'),
+    });
+
+    await expect(page.locator('#cat-review')).toBeVisible();
+    await expect(page.locator('#cat-tbody tr[data-idx]')).toHaveCount(2);
+    await expect(page.locator('#cat-tbody tr[data-idx="0"]')).toContainText('Whole Foods');
+  });
+});
+
 test.describe('Fix Flag', () => {
   test('toggling fix checkbox updates state.catSession fix value', async ({ page }) => {
     await seedAccounts(page);

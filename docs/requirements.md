@@ -5,7 +5,7 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 ## Core Views & Features
 
 ### 1. Load
-- **CSV Import**: Import transaction CSVs for configured accounts with validation and duplicate detection.
+- **CSV Import**: Import transaction CSVs for configured accounts via direct `.csv` file upload or paste (automatically skipping an optional top single-number summary row and header row, with validation and duplicate detection).
 - **Uncategorized Notice**: Flag imported transactions that are missing a category.
 - **Per-Account Export**: Export a single account's transactions as CSV.
 - **Transaction Persistence**: Persist loaded transactions across browser reloads in `localStorage`.
@@ -22,7 +22,7 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 - **Uncategorized Warning**: Warn when the active period contains uncategorized transactions.
 
 ### 3. Categorize
-- **CSV Import & Quoted Field Parsing**: Import raw bank/card CSVs using each account's configured column mapping (including quoted fields and inner quotes).
+- **CSV Import & Quoted Field Parsing**: Import raw bank/card CSVs via direct `.csv` file upload or paste using each account's configured column mapping (automatically skipping bank header rows like `Posted Date`/`Transaction Date`/`Payee`/`Debit`/`Credit`, and handling quoted fields and inner quotes).
 - **Duplicate Highlighting & Skipping**: Automatically detect incoming rows that match already-stored transactions (`accountKey`, `date`, `description`, `amount`), highlight them in the review table with a `Duplicate — skipped` badge, require no categorization, and exclude them from CSV export and Merge to Account.
 - **Auto-Categorize by Payee Rules**: Pre-populate categories for uncategorized rows matching configured payee rules (case-insensitive, whitespace/tab-normalized, supporting both literal special characters like `*` and regex patterns).
 - **Category Assignment & Fix Flag**: Assign categories per row and flag rows needing follow-up.

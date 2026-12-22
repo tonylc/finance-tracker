@@ -390,8 +390,12 @@
       <div id="load-csv-section" style="display:none;">
         <h3>CSV Data</h3>
         <p style="font-size:12px;color:#777;margin-bottom:8px;">
-          Required columns in order: <strong>Date, Description, Amount, Category, Fix</strong>. Include the header row.
+          Required columns in order: <strong>Date, Description, Amount, Category, Fix</strong> (optional top summary row &amp; header row are skipped automatically).
         </p>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+          <input type="file" id="load-file-input" accept=".csv,text/csv" style="font-size:12px;">
+          <span style="font-size:12px;color:#777;">Upload a .csv file to import immediately, or paste CSV below.</span>
+        </div>
         <textarea id="load-csv" rows="8" placeholder="Paste CSV here..."></textarea>
 
         <div id="load-errors" style="margin-top:12px;display:none;"></div>
@@ -570,6 +574,10 @@
         </div>
       </div>
       <div id="cat-csv-section" style="display:none;">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+          <input type="file" id="cat-file-input" accept=".csv,text/csv" style="font-size:12px;">
+          <span style="font-size:12px;color:#777;">Upload a bank .csv file to load for review immediately, or paste CSV below (headers allowed).</span>
+        </div>
         <textarea id="cat-csv" rows="6" placeholder="Paste CSV here (uncategorized transactions)..."></textarea>
         <div id="cat-import-errors" style="margin-top:10px;display:none;"></div>
         <div class="mt-16 flex-between">
@@ -880,6 +888,39 @@ function renameAccountKey(transactions, accounts, oldKey, newKey) {
     }
   }
   return { transactions: updatedTransactions, accounts: updatedAccounts };
+}
+
+function isSummaryRow(row) {
+  if (!Array.isArray(row)) return false;
+  const nonEmpty = row.map(c => String(c ?? '').trim()).filter(Boolean);
+  if (nonEmpty.length !== 1) return false;
+  const cleaned = nonEmpty[0].replace(/[$,\s]/g, '');
+  return /^-?\d+(?:\.\d+)?$/.test(cleaned);
+}
+
+function isHeaderRow(row, headerMap) {
+  if (!Array.isArray(row) || !headerMap || typeof headerMap.date !== 'number') return false;
+  const dateCell = String(row[headerMap.date] ?? '').trim();
+  if (!dateCell || /\d/.test(dateCell)) return false;
+
+  const amtIndices = [];
+  if (typeof headerMap.amount === 'number' && headerMap.amount >= 0) {
+    amtIndices.push(headerMap.amount);
+  }
+  if (typeof headerMap.debit_amount === 'number' && headerMap.debit_amount >= 0) {
+    amtIndices.push(headerMap.debit_amount);
+  }
+  if (typeof headerMap.credit_amount === 'number' && headerMap.credit_amount >= 0) {
+    amtIndices.push(headerMap.credit_amount);
+  }
+  if (amtIndices.length === 0) return false;
+
+  return amtIndices.every(idx => {
+    const cell = String(row[idx] ?? '').trim();
+    if (!cell) return false;
+    const cleaned = cell.replace(/[$,\s]/g, '');
+    return !/^-?\d+(?:\.\d+)?$/.test(cleaned);
+  });
 }
 
 function parseCSV(raw) {
@@ -1319,6 +1360,13 @@ const LOAD_EXPECTED_HEADERS = ['date', 'description', 'amount', 'category', 'fix
 //  LOAD VIEW
 // ══════════════════════════════════════════════════
 document.getElementById('load-import-btn').addEventListener('click', handleLoadImport);
+document.getElementById('load-file-input').addEventListener('change', async function () {
+  const file = this.files && this.files[0];
+  if (!file) return;
+  document.getElementById('load-csv').value = await file.text();
+  this.value = '';
+  handleLoadImport();
+});
 document.getElementById('load-acct-profile').addEventListener('change', function () {
   document.getElementById('load-csv-section').style.display = this.value ? 'block' : 'none';
 });
@@ -1344,9 +1392,14 @@ function handleLoadImport() {
   const rows = parseCSV(raw);
   if (rows.length < 1) return showLoadError('CSV must have at least one data row.');
 
-  // Skip header row if present (auto-detect by matching expected field names)
-  const firstRowIsHeader = LOAD_EXPECTED_HEADERS.every((f, i) => (rows[0][i] || '').trim().toLowerCase() === f);
-  const dataRows = firstRowIsHeader ? rows.slice(1) : rows;
+  // Skip optional top single-number summary row (e.g. running sum above header), then header row if present
+  let dataRows = rows;
+  if (dataRows.length > 0 && isSummaryRow(dataRows[0])) {
+    dataRows = dataRows.slice(1);
+  }
+  if (dataRows.length > 0 && isHeaderRow(dataRows[0], LOAD_HEADER_MAP)) {
+    dataRows = dataRows.slice(1);
+  }
   if (dataRows.length < 1) return showLoadError('CSV must have at least one data row.');
 
   // The Load view consumes the app's canonical, already-normalized format.
@@ -1885,6 +1938,13 @@ function renderActiveBudgetPanel() {
 //  CATEGORIZE VIEW
 // ══════════════════════════════════════════════════
 document.getElementById('cat-import-btn').addEventListener('click', handleCatImport);
+document.getElementById('cat-file-input').addEventListener('change', async function () {
+  const file = this.files && this.files[0];
+  if (!file) return;
+  document.getElementById('cat-csv').value = await file.text();
+  this.value = '';
+  handleCatImport();
+});
 document.getElementById('cat-export-btn').addEventListener('click', handleCatExport);
 document.getElementById('cat-merge-btn').addEventListener('click', handleCatMerge);
 document.getElementById('cat-copy-btn').addEventListener('click', () => {
@@ -1931,15 +1991,13 @@ function handleCatImport() {
   const rows = parseCSV(raw);
   if (rows.length < 1) return showCatError('CSV must have at least one data row.');
 
-  // Skip header row if present (auto-detect: mapped positions match field names)
-  const firstRowIsHeader = account.inputCsvFormat.every((field, i) =>
-    !field || (rows[0][i] || '').trim().toLowerCase() === field.toLowerCase()
-  );
-  const dataRows = firstRowIsHeader ? rows.slice(1) : rows;
-  if (dataRows.length < 1) return showCatError('CSV must have at least one data row.');
-
   const headerMap = buildHeaderMap(rows[0], account.inputCsvFormat);
   if (headerMap.error) return showCatError(headerMap.error);
+
+  // Skip header row if present (handles both canonical and custom bank headers like Posted Date, Payee, Debit/Credit)
+  const dataRows = isHeaderRow(rows[0], headerMap) ? rows.slice(1) : rows;
+  if (dataRows.length < 1) return showCatError('CSV must have at least one data row.');
+
   const validation = validateImport(dataRows, headerMap);
   if (!validation.valid) {
     showCatImportError(`Import rejected:<ul style="margin-top:6px;padding-left:18px;">${
@@ -3057,7 +3115,7 @@ function importBackupJSON(jsonString) {
 }
 
 window.__financeLib = {
-  parseCSV, parseCSVLine, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
+  parseCSV, parseCSVLine, isHeaderRow, isSummaryRow, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
   parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
   totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
   exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,

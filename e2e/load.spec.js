@@ -135,3 +135,26 @@ test.describe('All-Transactions CSV Backup', () => {
     await expect(page.locator('#accounts-list')).toContainText('BofA *5678');
   });
 });
+
+test.describe('CSV File Upload', () => {
+  test('uploading a .csv file with an optional top summary row and header row directly imports transactions on the Load page', async ({ page }) => {
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.selectOption('#load-acct-profile', ACCOUNT.id);
+
+    const csvContent = [
+      ',,-91.82,,',
+      'Date,Description,Amount,Category,Fix',
+      '2026-01-10,Coffee Roasters,-4.50,Coffee / Bakery,false',
+      '2026-01-11,Whole Foods,-87.32,Groceries,false',
+    ].join('\n');
+    await page.setInputFiles('#load-file-input', {
+      name: 'transactions.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csvContent, 'utf8'),
+    });
+
+    await expect(page.locator('#total-tx-count')).toHaveText('2');
+    await expect(page.locator('#accounts-list')).toContainText('Chase *1234');
+  });
+});
