@@ -1,10 +1,12 @@
 {
   "scripts": {
-    "test:unit": "node run-tests.js",
-    "test:e2e": "npx playwright test --config=e2e/playwright.config.js",
+    "test:finance:unit": "node finance-tracker/run-tests.js",
+    "test:finance:e2e": "npx playwright test --config=finance-tracker/e2e/playwright.config.js",
+    "test:finance": "npm run test:finance:unit && npm run test:finance:e2e",
     "test:investment:unit": "node investment-tracker/run-tests.js",
     "test:investment:e2e": "npx playwright test --config=investment-tracker/e2e/playwright.config.js",
-    "test": "npm run test:unit && npm run test:e2e && npm run test:investment:unit && npm run test:investment:e2e"
+    "test:investment": "npm run test:investment:unit && npm run test:investment:e2e",
+    "test": "npm run test:finance && npm run test:investment"
   },
   "dependencies": {
     "@playwright/test": "1.56"

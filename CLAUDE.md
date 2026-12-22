@@ -73,11 +73,13 @@ Every feature or behavioral change follows this end-to-end lifecycle from branch
    - Add the approved unit tests and Playwright E2E tests and confirm the new tests fail.
    - Implement the feature (keep any pure refactor in a separate commit before the feature commit).
    - If implementation diverges from the plan, update `docs/requirements.md` and tests to match.
-4. **Run ALL test suites locally before committing or pushing:**
+4. **Run the affected app's test suite locally before committing or pushing:**
    ```bash
-   npm test
+   npm run test:finance      # Finance Tracker unit + Playwright E2E
+   npm run test:investment   # Investment Tracker unit + Playwright E2E
+   npm test                  # Both apps (use for shared config/tooling changes)
    ```
-   Runs all 4 suites across both apps: Finance Tracker unit + Playwright E2E, and Investment Tracker unit + Playwright E2E. **Never commit, push, open a PR, or merge with a failing test.**
+   **Never commit, push, open a PR, or merge with a failing test.**
 5. **Stage on GitHub for testing & CI** (run `git push` as its own standalone command, not chained with `&&`):
    ```bash
    git push -u origin feat/<short-name>
@@ -204,10 +206,10 @@ When adding tests for a new feature, insert the suite in the matching section.
 
 Pure refactors must always land in a **separate commit** before feature changes. Never mix a refactor with a feature in the same commit.
 
-**Before every commit, push, PR, or merge:** Run `/tests` (`npm test`) and confirm **all** unit tests and Playwright E2E tests pass for both `finance-tracker` and `investment-tracker`. Never commit, push, or merge with a failing test suite.
+**Before every commit, push, PR, or merge:** Run the affected app's test suite (`npm run test:finance` or `npm run test:investment`, or `npm test` for shared changes) and confirm all tests pass. Never commit, push, or merge with a failing test suite.
 
 ## E2E Testing — Playwright
 
-E2E tests live in `e2e/*.spec.js` (and `investment-tracker/e2e/*.spec.js`), organized by view (`load.spec.js`, `budget.spec.js`, `categorize.spec.js`, `settings.spec.js`). Use plain feature names for `test.describe` blocks.
+E2E tests live in `finance-tracker/e2e/*.spec.js` and `investment-tracker/e2e/*.spec.js`, organized by view (`load.spec.js`, `budget.spec.js`, `categorize.spec.js`, `settings.spec.js`). Use plain feature names for `test.describe` blocks.
 
-Run all tests: `npm test` (or `/tests`)
+Run tests: `npm run test:finance`, `npm run test:investment`, or `npm test` (both apps)

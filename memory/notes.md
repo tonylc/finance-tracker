@@ -8,11 +8,11 @@ Pure refactors must always land in a **separate commit** before feature changes.
 
 ## Verification
 
-Always run `node /home/user/finance-tracker/run-tests.js` and confirm all tests pass before considering any task complete.
+Run the affected app's test suite (`npm run test:finance` for Finance Tracker, `npm run test:investment` for Investment Tracker, or `npm test` for shared changes) and confirm all tests pass before considering any task complete.
 
 ## Product Requirements
 
-Track basic feature/product requirements in `docs/requirements.md` (Finance Tracker) and `investment-tracker/docs/requirements.md` (Investment Tracker) — lightweight, no heavy engineering design doc. Update the relevant doc when adding or changing user-facing features.
+Track basic feature/product requirements in `finance-tracker/docs/requirements.md` (Finance Tracker) and `investment-tracker/docs/requirements.md` (Investment Tracker) — lightweight, no heavy engineering design doc. Update the relevant doc when adding or changing user-facing features.
 
 ## BDD Phase 1 Approval Gate (All Features & Bug Fixes)
 

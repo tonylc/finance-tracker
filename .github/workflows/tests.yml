@@ -23,10 +23,10 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Finance Tracker — Unit tests
-        run: npm run test:unit
+        run: npm run test:finance:unit
 
       - name: Finance Tracker — Playwright E2E tests
-        run: npm run test:e2e
+        run: npm run test:finance:e2e
 
       - name: Investment Tracker — Unit tests
         run: npm run test:investment:unit
