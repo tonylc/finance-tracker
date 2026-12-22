@@ -262,6 +262,33 @@
   .history-table tr.history-account-row td.gain-pos { color: #388e3c; }
   .history-table tr.history-account-row td.gain-neg { color: #d32f2f; }
 
+  /* ── Diversity view ── */
+  .div-grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .div-bar-wrap { display: inline-flex; align-items: center; gap: 8px; width: 100%; max-width: 160px; }
+  .div-bar-track { flex: 1; height: 8px; background: #eceff1; border-radius: 4px; overflow: hidden; }
+  .div-bar-fill { height: 100%; background: #3949ab; border-radius: 4px; }
+  .div-bar-fill.warn { background: #ef6c00; }
+  .div-bar-fill.high { background: #c62828; }
+  .div-badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-left: 6px; vertical-align: middle; }
+  .div-badge-warn { background: #fff3e0; color: #e65100; border: 1px solid #ffe0b2; }
+  .div-badge-high { background: #ffebee; color: #b71c1c; border: 1px solid #ffcdd2; }
+  .div-sources { font-size: 11px; color: #666; font-family: 'Courier New', monospace; }
+  .div-classify-chip {
+    display: inline-block;
+    background: #fff;
+    border: 1px solid #f57c00;
+    color: #e65100;
+    border-radius: 14px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    margin: 4px 6px 0 0;
+  }
+  .div-classify-chip:hover { background: #fff3e0; }
+  .div-delta-pos { color: #2e7d32; font-weight: 600; }
+  .div-delta-neg { color: #c62828; font-weight: 600; }
+
   /* ── Spinner ── */
   .spinner {
     display: inline-block;
@@ -283,6 +310,7 @@
   <nav>
     <button class="active" data-view="upload">Upload</button>
     <button data-view="portfolio">Portfolio</button>
+    <button data-view="diversity">Diversity</button>
     <button data-view="prices">Prices</button>
     <button data-view="history">History</button>
     <button data-view="settings">Settings</button>
@@ -412,6 +440,278 @@
           </thead>
           <tbody id="port-tbody"></tbody>
         </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ DIVERSITY VIEW ══════════════════ -->
+  <div id="view-diversity" class="view">
+    <div class="flex-between" style="margin-bottom:16px;">
+      <h2 style="margin:0;">Portfolio Diversity &amp; X-Ray</h2>
+      <button class="btn btn-secondary btn-sm" id="div-toggle-profiles-btn">Manage Security Profiles</button>
+    </div>
+
+    <div class="total-banner">
+      <div class="stat" id="div-total-value-stat" title="Double-click to hide or show balances" style="cursor:pointer;user-select:none;">
+        <span class="stat-label">Analyzed Value</span>
+        <span class="stat-value" id="div-total-value">—</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Top-5 Companies</span>
+        <span class="stat-value" id="div-top5-pct">—</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">U.S. / International</span>
+        <span class="stat-value" id="div-geo-split">—</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Classified Coverage</span>
+        <span class="stat-value" id="div-classified-pct">—</span>
+      </div>
+    </div>
+
+    <div id="div-no-holdings" class="alert alert-warn" style="display:none;">
+      No holdings loaded. Go to <strong>Upload</strong> to add your positions.
+    </div>
+    <div id="div-no-prices" class="alert alert-warn" style="display:none;">
+      No priced holdings available. Go to <strong>Prices</strong> to save current market prices.
+    </div>
+    <div id="div-unclassified-alert" class="alert alert-warn" style="display:none;"></div>
+
+    <!-- Security Profiles Manager (collapsed by default unless toggled or chip clicked) -->
+    <div class="card" id="div-profiles-card" style="display:none;">
+      <div class="flex-between" style="margin-bottom:12px;">
+        <h3 style="margin:0;">Security Profiles (Overrides &amp; New Tickers)</h3>
+        <button class="btn btn-secondary btn-sm" id="div-close-profiles-btn">Close</button>
+      </div>
+      <p style="font-size:12px;color:#666;margin-bottom:12px;">
+        Add or override security classifications for new tickers, proxy funds (e.g. map a 401k S&amp;P 500 fund to <code>VOO</code>), or custom ETF weights. Saved locally and included in Settings backups.
+      </p>
+
+      <div class="form-row">
+        <div class="field" style="max-width:140px;">
+          <label for="dp-ticker">Ticker</label>
+          <input type="text" id="dp-ticker" placeholder="e.g. NEWCO">
+        </div>
+        <div class="field" style="max-width:160px;">
+          <label for="dp-type">Type</label>
+          <select id="dp-type">
+            <option value="stock">Stock</option>
+            <option value="proxy">Proxy / Wrapper</option>
+            <option value="fund">ETF / Mutual Fund</option>
+            <option value="cash">Cash / Money Market</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dp-name">Display Name (optional)</label>
+          <input type="text" id="dp-name" placeholder="e.g. New Health Corp">
+        </div>
+      </div>
+
+      <!-- Proxy fields -->
+      <div id="dp-proxy-fields" class="form-row" style="display:none;">
+        <div class="field" style="max-width:220px;">
+          <label for="dp-proxy-ticker">Proxy Target Ticker</label>
+          <input type="text" id="dp-proxy-ticker" placeholder="e.g. VOO, VTI, VXF">
+        </div>
+      </div>
+
+      <!-- Shared asset class / geography fields (stock, fund, cash) -->
+      <div id="dp-common-fields" class="form-row">
+        <div class="field" id="dp-asset-class-wrap">
+          <label for="dp-asset-class">Asset Class</label>
+          <select id="dp-asset-class">
+            <option value="Equity">Equity</option>
+            <option value="Crypto-Linked Equity">Crypto-Linked Equity</option>
+            <option value="Fixed Income">Fixed Income</option>
+            <option value="Real Estate">Real Estate</option>
+            <option value="Commodity">Commodity</option>
+            <option value="Cash">Cash</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dp-geography">Geography</label>
+          <select id="dp-geography">
+            <option value="US">US</option>
+            <option value="International">International</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Stock-specific fields -->
+      <div id="dp-stock-fields" class="form-row">
+        <div class="field">
+          <label for="dp-sector">GICS Sector</label>
+          <select id="dp-sector">
+            <option value="Information Technology">Information Technology</option>
+            <option value="Financials">Financials</option>
+            <option value="Health Care">Health Care</option>
+            <option value="Consumer Discretionary">Consumer Discretionary</option>
+            <option value="Communication Services">Communication Services</option>
+            <option value="Industrials">Industrials</option>
+            <option value="Consumer Staples">Consumer Staples</option>
+            <option value="Energy">Energy</option>
+            <option value="Utilities">Utilities</option>
+            <option value="Real Estate">Real Estate</option>
+            <option value="Materials">Materials</option>
+          </select>
+        </div>
+        <div class="field" style="max-width:140px;">
+          <label for="dp-cap">Market Cap</label>
+          <select id="dp-cap">
+            <option value="Large">Large</option>
+            <option value="Mid">Mid</option>
+            <option value="Small">Small</option>
+          </select>
+        </div>
+        <div class="field" style="max-width:180px;">
+          <label for="dp-company">Canonical Company (optional)</label>
+          <input type="text" id="dp-company" placeholder="e.g. GOOGL">
+        </div>
+      </div>
+
+      <!-- Fund-specific fields -->
+      <div id="dp-fund-fields" style="display:none;margin-bottom:12px;">
+        <div class="form-row">
+          <div class="field">
+            <label for="dp-sectors-json">Sector Weights JSON (decimals 0–1)</label>
+            <textarea id="dp-sectors-json" rows="2" placeholder='{"Information Technology":0.32,"Financials":0.14}'></textarea>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="dp-caps-json">Market-Cap Weights JSON (optional, decimals 0–1)</label>
+            <input type="text" id="dp-caps-json" placeholder='{"Large":0.85,"Mid":0.10,"Small":0.05}'>
+          </div>
+          <div class="field">
+            <label for="dp-holdings-json">Top Holdings JSON (optional, decimals 0–1)</label>
+            <input type="text" id="dp-holdings-json" placeholder='{"AAPL":0.07,"NVDA":0.065}'>
+          </div>
+        </div>
+      </div>
+
+      <div id="dp-form-error" class="alert alert-error" style="display:none;"></div>
+      <div id="dp-form-success" class="alert alert-success" style="display:none;"></div>
+      <div style="margin-bottom:16px;">
+        <button class="btn btn-primary btn-sm" id="dp-save-btn">Save Profile</button>
+      </div>
+
+      <div id="div-custom-profiles-wrap" style="display:none;margin-bottom:16px;">
+        <h4 style="font-size:13px;margin:0 0 8px;color:#333;">Saved Custom / Override Profiles</h4>
+        <table>
+          <thead>
+            <tr><th>Ticker</th><th>Type</th><th>Summary</th><th></th></tr>
+          </thead>
+          <tbody id="div-custom-profiles-tbody"></tbody>
+        </table>
+      </div>
+
+      <div style="border-top:1px solid #eee;padding-top:12px;">
+        <div class="flex-between" style="margin-bottom:8px;">
+          <strong style="font-size:12px;color:#555;">Bulk Export / Import Custom Profiles JSON</strong>
+          <button class="btn btn-secondary btn-sm" id="dp-export-btn">Export Custom Profiles</button>
+        </div>
+        <textarea id="dp-import-field" rows="3" placeholder='Paste ticker profiles JSON here, e.g. {"NEWCO":{"type":"stock","assetClass":"Equity","geography":"US","sector":"Health Care","cap":"Mid"}}'></textarea>
+        <div id="dp-import-error" class="alert alert-error" style="display:none;margin-top:8px;"></div>
+        <div id="dp-import-success" class="alert alert-success" style="display:none;margin-top:8px;"></div>
+        <div style="margin-top:8px;">
+          <button class="btn btn-secondary btn-sm" id="dp-import-btn">Import Profiles JSON</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="div-content" style="display:none;">
+      <div class="card">
+        <h3>Look-Through Top Company Exposures (Portfolio X-Ray)</h3>
+        <p style="font-size:12px;color:#777;margin-bottom:12px;">
+          Combines direct stock holdings with ETF/fund top-constituent weights and merges dual share classes (e.g. GOOG + GOOGL).
+        </p>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Company</th>
+                <th style="text-align:right;">Direct</th>
+                <th style="text-align:right;">Via Funds</th>
+                <th style="text-align:right;">Total Exposure</th>
+                <th style="text-align:right;">% of Portfolio</th>
+                <th>Sources</th>
+              </tr>
+            </thead>
+            <tbody id="div-companies-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="div-wrappers-card" style="display:none;">
+        <h3>Overlapping Wrapper &amp; Share-Class Groups</h3>
+        <p style="font-size:12px;color:#777;margin-bottom:12px;">
+          Positions where 2 or more distinct tickers represent the same underlying index or company.
+        </p>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Underlying Exposure</th>
+                <th>Held Tickers</th>
+                <th style="text-align:right;">Combined Value</th>
+                <th style="text-align:right;">% of Portfolio</th>
+              </tr>
+            </thead>
+            <tbody id="div-wrappers-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Look-Through GICS Sector Breakdown vs. S&amp;P 500</h3>
+        <p style="font-size:12px;color:#777;margin-bottom:12px;">
+          Blends direct stocks and look-through equity fund sector weights as a % of classified equities.
+        </p>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>GICS Sector</th>
+                <th style="text-align:right;">Look-Through Value</th>
+                <th style="text-align:right;">Your Equities %</th>
+                <th style="text-align:right;">S&amp;P 500 %</th>
+                <th style="text-align:right;">Delta</th>
+              </tr>
+            </thead>
+            <tbody id="div-sectors-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="div-grid-3">
+        <div class="card" style="margin-bottom:0;">
+          <h3>Asset Class</h3>
+          <table>
+            <thead>
+              <tr><th>Class</th><th style="text-align:right;">Value</th><th style="text-align:right;">%</th></tr>
+            </thead>
+            <tbody id="div-asset-tbody"></tbody>
+          </table>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <h3>Geography (Invested)</h3>
+          <table>
+            <thead>
+              <tr><th>Region</th><th style="text-align:right;">Value</th><th style="text-align:right;">%</th></tr>
+            </thead>
+            <tbody id="div-geo-tbody"></tbody>
+          </table>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <h3>Market Cap (Equities)</h3>
+          <table>
+            <thead>
+              <tr><th>Tier</th><th style="text-align:right;">Value</th><th style="text-align:right;">%</th></tr>
+            </thead>
+            <tbody id="div-cap-tbody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
@@ -913,13 +1213,596 @@ function importAccountsJSON(jsonString) {
   return { ok: true, accounts: parsed };
 }
 
+// ══════════════════════════════════════════════════
+//  DIVERSITY & X-RAY LIBRARY
+// ══════════════════════════════════════════════════
+const GICS_SECTORS = [
+  'Information Technology',
+  'Financials',
+  'Health Care',
+  'Consumer Discretionary',
+  'Communication Services',
+  'Industrials',
+  'Consumer Staples',
+  'Energy',
+  'Utilities',
+  'Real Estate',
+  'Materials',
+];
+
+const SP500_SECTOR_BENCHMARK = {
+  'Information Technology': 31.5,
+  'Financials': 13.5,
+  'Health Care': 10.8,
+  'Consumer Discretionary': 10.5,
+  'Communication Services': 9.4,
+  'Industrials': 8.4,
+  'Consumer Staples': 5.5,
+  'Energy': 3.3,
+  'Utilities': 2.5,
+  'Real Estate': 2.4,
+  'Materials': 2.2,
+};
+
+const VALID_ASSET_CLASSES = ['Equity', 'Crypto-Linked Equity', 'Fixed Income', 'Cash', 'Real Estate', 'Commodity'];
+const VALID_CAPS = ['Large', 'Mid', 'Small'];
+
+const DEFAULT_TICKER_PROFILES = {
+  // Cash & Money Market
+  VMFXX: { type: 'cash', name: 'Vanguard Federal Money Market', assetClass: 'Cash', geography: 'US' },
+  MLBDP: { type: 'cash', name: 'Merrill Bank Deposit Program', assetClass: 'Cash', geography: 'US' },
+  MLDDP: { type: 'cash', name: 'Merrill Direct Deposit Program', assetClass: 'Cash', geography: 'US' },
+  SPAXX: { type: 'cash', name: 'Fidelity Government Money Market', assetClass: 'Cash', geography: 'US' },
+  FDRXX: { type: 'cash', name: 'Fidelity Government Cash Reserves', assetClass: 'Cash', geography: 'US' },
+  SWVXX: { type: 'cash', name: 'Schwab Value Advantage Money Fund', assetClass: 'Cash', geography: 'US' },
+
+  // Fixed Income
+  BND:  { type: 'fund', name: 'Vanguard Total Bond Market ETF', assetClass: 'Fixed Income', geography: 'US', sectors: {}, capWeights: {}, topHoldings: {} },
+  AGG:  { type: 'fund', name: 'iShares Core US Aggregate Bond ETF', assetClass: 'Fixed Income', geography: 'US', sectors: {}, capWeights: {}, topHoldings: {} },
+  SGOV: { type: 'fund', name: 'iShares 0-3 Month Treasury Bond ETF', assetClass: 'Fixed Income', geography: 'US', sectors: {}, capWeights: {}, topHoldings: {} },
+
+  // Core Equity ETFs & Mutual Funds
+  VOO: {
+    type: 'fund', name: 'Vanguard S&P 500 ETF', assetClass: 'Equity', geography: 'US',
+    sectors: {
+      'Information Technology': 0.315, 'Financials': 0.135, 'Health Care': 0.108,
+      'Consumer Discretionary': 0.105, 'Communication Services': 0.094, 'Industrials': 0.084,
+      'Consumer Staples': 0.055, 'Energy': 0.033, 'Utilities': 0.025, 'Real Estate': 0.024, 'Materials': 0.022,
+    },
+    capWeights: { Large: 1.0 },
+    topHoldings: {
+      AAPL: 0.071, NVDA: 0.066, MSFT: 0.063, AMZN: 0.039, META: 0.026,
+      GOOGL: 0.022, GOOG: 0.018, AVGO: 0.019, TSLA: 0.018, 'BRK.B': 0.017, LLY: 0.016, JPM: 0.015,
+    },
+  },
+  SPY:            { type: 'proxy', proxyTicker: 'VOO', name: 'SPDR S&P 500 ETF Trust' },
+  IVV:            { type: 'proxy', proxyTicker: 'VOO', name: 'iShares Core S&P 500 ETF' },
+  VFIAX:          { type: 'proxy', proxyTicker: 'VOO', name: 'Vanguard 500 Index Admiral' },
+  M219:           { type: 'proxy', proxyTicker: 'VOO', name: 'Vanguard Instl 500 Index Trust' },
+  'VG529-500IDX': { type: 'proxy', proxyTicker: 'VOO', name: 'Vanguard 529 500 Index Portfolio' },
+
+  VTI: {
+    type: 'fund', name: 'Vanguard Total Stock Market ETF', assetClass: 'Equity', geography: 'US',
+    sectors: {
+      'Information Technology': 0.295, 'Financials': 0.140, 'Health Care': 0.110,
+      'Consumer Discretionary': 0.106, 'Industrials': 0.097, 'Communication Services': 0.086,
+      'Consumer Staples': 0.052, 'Energy': 0.036, 'Real Estate': 0.029, 'Utilities': 0.025, 'Materials': 0.024,
+    },
+    capWeights: { Large: 0.84, Mid: 0.10, Small: 0.06 },
+    topHoldings: {
+      AAPL: 0.061, NVDA: 0.057, MSFT: 0.054, AMZN: 0.034, META: 0.022,
+      GOOGL: 0.019, GOOG: 0.015, AVGO: 0.016, TSLA: 0.016, 'BRK.B': 0.015, LLY: 0.014, JPM: 0.013,
+    },
+  },
+  VTSAX: { type: 'proxy', proxyTicker: 'VTI', name: 'Vanguard Total Stock Market Admiral' },
+
+  QQQM: {
+    type: 'fund', name: 'Invesco NASDAQ 100 ETF', assetClass: 'Equity', geography: 'US',
+    sectors: {
+      'Information Technology': 0.510, 'Communication Services': 0.158, 'Consumer Discretionary': 0.132,
+      'Consumer Staples': 0.060, 'Health Care': 0.058, 'Industrials': 0.048,
+      'Utilities': 0.015, 'Materials': 0.014, 'Energy': 0.005,
+    },
+    capWeights: { Large: 1.0 },
+    topHoldings: {
+      AAPL: 0.089, NVDA: 0.082, MSFT: 0.079, AMZN: 0.054, AVGO: 0.048,
+      META: 0.045, TSLA: 0.035, COST: 0.029, GOOGL: 0.027, GOOG: 0.025, NFLX: 0.022, AMD: 0.018,
+    },
+  },
+  QQQ: { type: 'proxy', proxyTicker: 'QQQM', name: 'Invesco QQQ Trust' },
+
+  VGT: {
+    type: 'fund', name: 'Vanguard Information Technology ETF', assetClass: 'Equity', geography: 'US',
+    sectors: { 'Information Technology': 0.990, 'Financials': 0.010 },
+    capWeights: { Large: 0.90, Mid: 0.08, Small: 0.02 },
+    topHoldings: {
+      AAPL: 0.165, NVDA: 0.155, MSFT: 0.145, AVGO: 0.048, CRM: 0.025,
+      ORCL: 0.024, AMD: 0.021, CSCO: 0.019, ACN: 0.018, INTU: 0.016,
+    },
+  },
+
+  XLK: {
+    type: 'fund', name: 'Technology Select Sector SPDR Fund', assetClass: 'Equity', geography: 'US',
+    sectors: { 'Information Technology': 1.000 },
+    capWeights: { Large: 0.96, Mid: 0.04 },
+    topHoldings: {
+      AAPL: 0.155, NVDA: 0.150, MSFT: 0.140, AVGO: 0.052, CRM: 0.029,
+      ORCL: 0.026, CSCO: 0.023, AMD: 0.022, IBM: 0.021, INTU: 0.019,
+    },
+  },
+
+  VIG: {
+    type: 'fund', name: 'Vanguard Dividend Appreciation ETF', assetClass: 'Equity', geography: 'US',
+    sectors: {
+      'Information Technology': 0.235, 'Financials': 0.220, 'Health Care': 0.155,
+      'Industrials': 0.125, 'Consumer Staples': 0.105, 'Consumer Discretionary': 0.065,
+      'Energy': 0.035, 'Materials': 0.025, 'Utilities': 0.020, 'Communication Services': 0.015,
+    },
+    capWeights: { Large: 0.92, Mid: 0.08 },
+    topHoldings: {
+      AAPL: 0.045, MSFT: 0.042, AVGO: 0.040, JPM: 0.037, LLY: 0.034,
+      V: 0.032, XOM: 0.030, UNH: 0.029, MA: 0.027, COST: 0.025,
+    },
+  },
+  VDADX: { type: 'proxy', proxyTicker: 'VIG', name: 'Vanguard Dividend Appreciation Admiral' },
+
+  VXF: {
+    type: 'fund', name: 'Vanguard Extended Market ETF', assetClass: 'Equity', geography: 'US',
+    sectors: {
+      'Industrials': 0.180, 'Financials': 0.175, 'Information Technology': 0.170,
+      'Health Care': 0.125, 'Consumer Discretionary': 0.115, 'Real Estate': 0.065,
+      'Energy': 0.048, 'Materials': 0.045, 'Communication Services': 0.032,
+      'Consumer Staples': 0.025, 'Utilities': 0.020,
+    },
+    capWeights: { Mid: 0.65, Small: 0.35 },
+    topHoldings: { SNOW: 0.012, HOOD: 0.010, COIN: 0.009, MSTR: 0.008 },
+  },
+  '7553': { type: 'proxy', proxyTicker: 'VXF', name: 'Vanguard Instl Extended Market Trust' },
+  VEXAX:  { type: 'proxy', proxyTicker: 'VXF', name: 'Vanguard Extended Market Admiral' },
+
+  VIMAX: {
+    type: 'fund', name: 'Vanguard Mid-Cap Index Admiral', assetClass: 'Equity', geography: 'US',
+    sectors: {
+      'Industrials': 0.185, 'Information Technology': 0.145, 'Financials': 0.145,
+      'Consumer Discretionary': 0.115, 'Health Care': 0.100, 'Real Estate': 0.075,
+      'Utilities': 0.065, 'Energy': 0.055, 'Materials': 0.050, 'Consumer Staples': 0.040, 'Communication Services': 0.025,
+    },
+    capWeights: { Mid: 1.0 },
+    topHoldings: {},
+  },
+  VO: { type: 'proxy', proxyTicker: 'VIMAX', name: 'Vanguard Mid-Cap ETF' },
+
+  VSMAX: {
+    type: 'fund', name: 'Vanguard Small-Cap Index Admiral', assetClass: 'Equity', geography: 'US',
+    sectors: {
+      'Industrials': 0.195, 'Financials': 0.165, 'Information Technology': 0.140,
+      'Health Care': 0.125, 'Consumer Discretionary': 0.120, 'Real Estate': 0.075,
+      'Energy': 0.055, 'Materials': 0.050, 'Consumer Staples': 0.030, 'Utilities': 0.025, 'Communication Services': 0.020,
+    },
+    capWeights: { Small: 1.0 },
+    topHoldings: {},
+  },
+  VB: { type: 'proxy', proxyTicker: 'VSMAX', name: 'Vanguard Small-Cap ETF' },
+
+  VXUS: {
+    type: 'fund', name: 'Vanguard Total International Stock ETF', assetClass: 'Equity', geography: 'International',
+    sectors: {
+      'Financials': 0.220, 'Industrials': 0.145, 'Information Technology': 0.135,
+      'Consumer Discretionary': 0.110, 'Health Care': 0.095, 'Consumer Staples': 0.075,
+      'Materials': 0.070, 'Energy': 0.055, 'Communication Services': 0.050, 'Utilities': 0.030, 'Real Estate': 0.015,
+    },
+    capWeights: { Large: 0.78, Mid: 0.15, Small: 0.07 },
+    topHoldings: {},
+  },
+  VEA: { type: 'proxy', proxyTicker: 'VXUS', name: 'Vanguard FTSE Developed Markets ETF' },
+  VWO: { type: 'proxy', proxyTicker: 'VXUS', name: 'Vanguard FTSE Emerging Markets ETF' },
+
+  // Individual Stocks
+  AAPL:    { type: 'stock', name: 'Apple Inc.', company: 'AAPL', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  MSFT:    { type: 'stock', name: 'Microsoft Corp.', company: 'MSFT', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  NVDA:    { type: 'stock', name: 'NVIDIA Corp.', company: 'NVDA', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  AMZN:    { type: 'stock', name: 'Amazon.com Inc.', company: 'AMZN', assetClass: 'Equity', geography: 'US', sector: 'Consumer Discretionary', cap: 'Large' },
+  GOOGL:   { type: 'stock', name: 'Alphabet Inc.', company: 'GOOGL', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+  GOOG:    { type: 'stock', name: 'Alphabet Inc. (Class C)', company: 'GOOGL', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+  META:    { type: 'stock', name: 'Meta Platforms Inc.', company: 'META', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+  TSLA:    { type: 'stock', name: 'Tesla Inc.', company: 'TSLA', assetClass: 'Equity', geography: 'US', sector: 'Consumer Discretionary', cap: 'Large' },
+  AVGO:    { type: 'stock', name: 'Broadcom Inc.', company: 'AVGO', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  'BRK.B': { type: 'stock', name: 'Berkshire Hathaway', company: 'BRK.B', assetClass: 'Equity', geography: 'US', sector: 'Financials', cap: 'Large' },
+  LLY:     { type: 'stock', name: 'Eli Lilly & Co.', company: 'LLY', assetClass: 'Equity', geography: 'US', sector: 'Health Care', cap: 'Large' },
+  JPM:     { type: 'stock', name: 'JPMorgan Chase & Co.', company: 'JPM', assetClass: 'Equity', geography: 'US', sector: 'Financials', cap: 'Large' },
+  V:       { type: 'stock', name: 'Visa Inc.', company: 'V', assetClass: 'Equity', geography: 'US', sector: 'Financials', cap: 'Large' },
+  MA:      { type: 'stock', name: 'Mastercard Inc.', company: 'MA', assetClass: 'Equity', geography: 'US', sector: 'Financials', cap: 'Large' },
+  UNH:     { type: 'stock', name: 'UnitedHealth Group', company: 'UNH', assetClass: 'Equity', geography: 'US', sector: 'Health Care', cap: 'Large' },
+  COST:    { type: 'stock', name: 'Costco Wholesale', company: 'COST', assetClass: 'Equity', geography: 'US', sector: 'Consumer Staples', cap: 'Large' },
+  WMT:     { type: 'stock', name: 'Walmart Inc.', company: 'WMT', assetClass: 'Equity', geography: 'US', sector: 'Consumer Staples', cap: 'Large' },
+  NFLX:    { type: 'stock', name: 'Netflix Inc.', company: 'NFLX', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+  AMD:     { type: 'stock', name: 'Advanced Micro Devices', company: 'AMD', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  CRM:     { type: 'stock', name: 'Salesforce Inc.', company: 'CRM', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  ORCL:    { type: 'stock', name: 'Oracle Corp.', company: 'ORCL', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  CSCO:    { type: 'stock', name: 'Cisco Systems', company: 'CSCO', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  ACN:     { type: 'stock', name: 'Accenture PLC', company: 'ACN', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  IBM:     { type: 'stock', name: 'IBM Corp.', company: 'IBM', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  ANT:     { type: 'stock', name: 'Anthropic PBC', company: 'ANT', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  COIN:    { type: 'stock', name: 'Coinbase Global', company: 'COIN', assetClass: 'Crypto-Linked Equity', geography: 'US', sector: 'Financials', cap: 'Large' },
+  MSTR:    { type: 'stock', name: 'Strategy Inc.', company: 'MSTR', assetClass: 'Crypto-Linked Equity', geography: 'US', sector: 'Information Technology', cap: 'Mid' },
+  DIS:     { type: 'stock', name: 'Walt Disney Co.', company: 'DIS', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+  FRMM:    { type: 'stock', name: 'Forum Markets Inc.', company: 'FRMM', assetClass: 'Equity', geography: 'US', sector: 'Financials', cap: 'Small' },
+  HOOD:    { type: 'stock', name: 'Robinhood Markets', company: 'HOOD', assetClass: 'Equity', geography: 'US', sector: 'Financials', cap: 'Large' },
+  INTU:    { type: 'stock', name: 'Intuit Inc.', company: 'INTU', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  IOT:     { type: 'stock', name: 'Samsara Inc.', company: 'IOT', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Mid' },
+  PLTR:    { type: 'stock', name: 'Palantir Technologies', company: 'PLTR', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  SHEL:    { type: 'stock', name: 'Shell PLC', company: 'SHEL', assetClass: 'Equity', geography: 'International', sector: 'Energy', cap: 'Large' },
+  SNOW:    { type: 'stock', name: 'Snowflake Inc.', company: 'SNOW', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+  SPCX:    { type: 'stock', name: 'SpaceX', company: 'SPCX', assetClass: 'Equity', geography: 'US', sector: 'Industrials', cap: 'Large' },
+  XOM:     { type: 'stock', name: 'Exxon Mobil Corp.', company: 'XOM', assetClass: 'Equity', geography: 'US', sector: 'Energy', cap: 'Large' },
+};
+
+function resolveTickerProfile(ticker, customProfiles = {}, defaultProfiles = DEFAULT_TICKER_PROFILES) {
+  if (!ticker || typeof ticker !== 'string') return null;
+  const upper = ticker.trim().toUpperCase();
+  if (!upper) return null;
+
+  const merged = {};
+  if (defaultProfiles && typeof defaultProfiles === 'object') {
+    for (const [k, v] of Object.entries(defaultProfiles)) merged[k.toUpperCase()] = v;
+  }
+  if (customProfiles && typeof customProfiles === 'object') {
+    for (const [k, v] of Object.entries(customProfiles)) merged[k.toUpperCase()] = v;
+  }
+
+  let curKey = upper;
+  const visited = new Set();
+  let proxiedFrom = null;
+
+  for (let depth = 0; depth < 6; depth++) {
+    if (visited.has(curKey)) return null;
+    visited.add(curKey);
+    const entry = merged[curKey];
+    if (!entry || typeof entry !== 'object') return null;
+
+    if (entry.type === 'proxy' || entry.proxyTicker) {
+      const next = typeof entry.proxyTicker === 'string' ? entry.proxyTicker.trim().toUpperCase() : '';
+      if (!next) return null;
+      if (!proxiedFrom) proxiedFrom = upper;
+      curKey = next;
+      continue;
+    }
+
+    const canonicalTicker = entry.type === 'stock' && entry.company
+      ? String(entry.company).trim().toUpperCase()
+      : curKey;
+    return {
+      ...entry,
+      canonicalTicker,
+      ...(proxiedFrom ? { proxiedFrom } : {}),
+    };
+  }
+  return null;
+}
+
+function validateWeightMap(obj, label) {
+  if (obj == null) return { ok: true, map: {} };
+  if (typeof obj !== 'object' || Array.isArray(obj)) {
+    return { ok: false, error: `"${label}" must be a JSON object mapping names to decimal weights (0 to 1).` };
+  }
+  const map = {};
+  let sum = 0;
+  for (const [k, v] of Object.entries(obj)) {
+    const key = String(k).trim();
+    if (!key) continue;
+    if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 1) {
+      return { ok: false, error: `"${label}.${key}" must be a decimal between 0 and 1 (e.g. 0.32 for 32%).` };
+    }
+    map[key] = v;
+    sum += v;
+  }
+  if (sum > 1.05) {
+    return { ok: false, error: `"${label}" weights sum to ${(sum * 100).toFixed(1)}% (cannot exceed 105%).` };
+  }
+  return { ok: true, map };
+}
+
+function validateTickerProfile(ticker, profile) {
+  const upper = typeof ticker === 'string' ? ticker.trim().toUpperCase() : '';
+  if (!upper) return { ok: false, error: 'Ticker symbol is required.' };
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
+    return { ok: false, error: `Profile for "${upper}" must be an object.` };
+  }
+  const type = profile.type;
+  if (!['stock', 'fund', 'cash', 'proxy'].includes(type)) {
+    return { ok: false, error: `Profile for "${upper}": "type" must be one of stock, fund, cash, or proxy.` };
+  }
+  const name = typeof profile.name === 'string' ? profile.name.trim() : '';
+
+  if (type === 'proxy') {
+    const proxyTicker = typeof profile.proxyTicker === 'string' ? profile.proxyTicker.trim().toUpperCase() : '';
+    if (!proxyTicker) return { ok: false, error: `Proxy profile for "${upper}" requires a target "proxyTicker".` };
+    if (proxyTicker === upper) return { ok: false, error: `Proxy ticker for "${upper}" cannot point to itself.` };
+    return { ok: true, ticker: upper, profile: { type: 'proxy', proxyTicker, ...(name ? { name } : {}) } };
+  }
+
+  const geography = typeof profile.geography === 'string' ? profile.geography.trim() : '';
+  if (!geography) return { ok: false, error: `Profile for "${upper}" requires a "geography" (e.g. US or International).` };
+
+  if (type === 'cash') {
+    return {
+      ok: true,
+      ticker: upper,
+      profile: { type: 'cash', assetClass: 'Cash', geography, ...(name ? { name } : {}) },
+    };
+  }
+
+  const assetClass = typeof profile.assetClass === 'string' && profile.assetClass.trim()
+    ? profile.assetClass.trim()
+    : 'Equity';
+  if (!VALID_ASSET_CLASSES.includes(assetClass)) {
+    return { ok: false, error: `Profile for "${upper}": invalid assetClass "${assetClass}".` };
+  }
+
+  if (type === 'stock') {
+    const sector = typeof profile.sector === 'string' ? profile.sector.trim() : '';
+    if (!sector || !GICS_SECTORS.includes(sector)) {
+      return { ok: false, error: `Stock profile for "${upper}" requires a valid GICS sector.` };
+    }
+    const cap = typeof profile.cap === 'string' ? profile.cap.trim() : '';
+    if (!VALID_CAPS.includes(cap)) {
+      return { ok: false, error: `Stock profile for "${upper}": "cap" must be Large, Mid, or Small.` };
+    }
+    const company = typeof profile.company === 'string' && profile.company.trim()
+      ? profile.company.trim().toUpperCase()
+      : upper;
+    return {
+      ok: true,
+      ticker: upper,
+      profile: { type: 'stock', company, assetClass, geography, sector, cap, ...(name ? { name } : {}) },
+    };
+  }
+
+  // type === 'fund'
+  const secRes = validateWeightMap(profile.sectors, 'sectors');
+  if (!secRes.ok) return { ok: false, error: `Fund "${upper}": ${secRes.error}` };
+  const capRes = validateWeightMap(profile.capWeights, 'capWeights');
+  if (!capRes.ok) return { ok: false, error: `Fund "${upper}": ${capRes.error}` };
+  const holdRes = validateWeightMap(profile.topHoldings, 'topHoldings');
+  if (!holdRes.ok) return { ok: false, error: `Fund "${upper}": ${holdRes.error}` };
+
+  const normalizedHoldings = {};
+  for (const [tk, w] of Object.entries(holdRes.map)) normalizedHoldings[tk.toUpperCase()] = w;
+
+  return {
+    ok: true,
+    ticker: upper,
+    profile: {
+      type: 'fund',
+      assetClass,
+      geography,
+      sectors: secRes.map,
+      capWeights: capRes.map,
+      topHoldings: normalizedHoldings,
+      ...(name ? { name } : {}),
+    },
+  };
+}
+
+function exportTickerProfilesJSON(customProfiles = {}) {
+  return JSON.stringify(customProfiles && typeof customProfiles === 'object' ? customProfiles : {});
+}
+
+function importTickerProfilesJSON(jsonString) {
+  let parsed;
+  try { parsed = JSON.parse(jsonString); } catch (e) { return { ok: false, error: 'Invalid JSON: ' + e.message }; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Expected a JSON object mapping ticker symbols to profiles.' };
+  }
+  const tickerProfiles = {};
+  for (const [ticker, rawProfile] of Object.entries(parsed)) {
+    const res = validateTickerProfile(ticker, rawProfile);
+    if (!res.ok) return { ok: false, error: res.error };
+    tickerProfiles[res.ticker] = res.profile;
+  }
+  return { ok: true, tickerProfiles };
+}
+
+function computePortfolioDiversity(positions = [], customProfiles = {}, defaultProfiles = DEFAULT_TICKER_PROFILES) {
+  const byTicker = new Map();
+  for (const pos of positions) {
+    if (!pos || !pos.ticker) continue;
+    const t = String(pos.ticker).trim().toUpperCase();
+    if (!t) continue;
+    const prev = byTicker.get(t) || { ticker: t, value: 0, hasPrice: false };
+    if (pos.value != null && isFinite(pos.value) && pos.value > 0) {
+      prev.value += pos.value;
+      prev.hasPrice = true;
+    }
+    byTicker.set(t, prev);
+  }
+
+  let totalValue = 0;
+  let classifiedValue = 0;
+  let unclassifiedValue = 0;
+  let investedValue = 0; // non-cash classified value
+  let equityValue = 0;   // classified Equity + Crypto-Linked Equity
+  let otherFundConstituentsValue = 0;
+
+  const assetMap = new Map();
+  const geoMap = new Map();
+  const capMap = new Map([['Large', 0], ['Mid', 0], ['Small', 0]]);
+  const sectorMap = new Map(GICS_SECTORS.map(s => [s, 0]));
+  const companyMap = new Map();
+  const wrapperMap = new Map();
+  const unclassifiedRaw = [];
+
+  const addToMap = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+  const ensureCompany = (companyKey, fallbackName) => {
+    if (!companyMap.has(companyKey)) {
+      const p = resolveTickerProfile(companyKey, customProfiles, defaultProfiles);
+      companyMap.set(companyKey, {
+        company: companyKey,
+        name: (p && p.name) || fallbackName || companyKey,
+        directValue: 0,
+        fundValue: 0,
+        totalValue: 0,
+        sources: new Set(),
+      });
+    }
+    return companyMap.get(companyKey);
+  };
+
+  for (const { ticker, value } of byTicker.values()) {
+    const profile = resolveTickerProfile(ticker, customProfiles, defaultProfiles);
+    if (!profile) {
+      unclassifiedRaw.push({ ticker, value });
+      if (value > 0) {
+        totalValue += value;
+        unclassifiedValue += value;
+        addToMap(assetMap, 'Unclassified', value);
+      }
+      continue;
+    }
+
+    if (value <= 0) continue;
+
+    totalValue += value;
+    classifiedValue += value;
+
+    const ac = profile.assetClass || (profile.type === 'cash' ? 'Cash' : 'Equity');
+    addToMap(assetMap, ac, value);
+
+    if (ac !== 'Cash') {
+      investedValue += value;
+      addToMap(geoMap, profile.geography || 'US', value);
+    }
+
+    // Track wrapper / canonical groupings
+    const canonKey = profile.canonicalTicker || ticker;
+    if (!wrapperMap.has(canonKey)) {
+      const canonProf = resolveTickerProfile(canonKey, customProfiles, defaultProfiles);
+      wrapperMap.set(canonKey, {
+        canonicalKey: canonKey,
+        name: (canonProf && canonProf.name) || profile.name || canonKey,
+        tickers: new Set(),
+        value: 0,
+      });
+    }
+    const wg = wrapperMap.get(canonKey);
+    wg.tickers.add(ticker);
+    wg.value += value;
+
+    const isEquity = ac === 'Equity' || ac === 'Crypto-Linked Equity';
+    if (profile.type === 'stock') {
+      if (isEquity) {
+        equityValue += value;
+        if (profile.cap && capMap.has(profile.cap)) addToMap(capMap, profile.cap, value);
+        if (profile.sector && sectorMap.has(profile.sector)) addToMap(sectorMap, profile.sector, value);
+      }
+      const cEntry = ensureCompany(canonKey, profile.name);
+      cEntry.directValue += value;
+      cEntry.totalValue += value;
+      cEntry.sources.add(ticker);
+    } else if (profile.type === 'fund') {
+      if (isEquity) {
+        equityValue += value;
+        for (const [sec, w] of Object.entries(profile.sectors || {})) {
+          if (sectorMap.has(sec) && w > 0) addToMap(sectorMap, sec, value * w);
+        }
+        for (const [cap, w] of Object.entries(profile.capWeights || {})) {
+          if (capMap.has(cap) && w > 0) addToMap(capMap, cap, value * w);
+        }
+      }
+      let allocatedTopWeight = 0;
+      for (const [constTicker, w] of Object.entries(profile.topHoldings || {})) {
+        if (!w || w <= 0) continue;
+        allocatedTopWeight += w;
+        const cProf = resolveTickerProfile(constTicker, customProfiles, defaultProfiles);
+        const cKey = (cProf && cProf.canonicalTicker) || constTicker.toUpperCase();
+        const cEntry = ensureCompany(cKey, cProf && cProf.name);
+        const contrib = value * w;
+        cEntry.fundValue += contrib;
+        cEntry.totalValue += contrib;
+        cEntry.sources.add(ticker);
+      }
+      const residual = value * Math.max(0, 1 - allocatedTopWeight);
+      if (isEquity) otherFundConstituentsValue += residual;
+    }
+  }
+
+  const pct = (part, whole) => (whole > 0 ? Number(((part / whole) * 100).toPrecision(12)) : 0);
+
+  const unclassifiedTickers = unclassifiedRaw
+    .sort((a, b) => b.value - a.value || a.ticker.localeCompare(b.ticker))
+    .map(u => ({ ticker: u.ticker, value: u.value, pctOfPortfolio: pct(u.value, totalValue) }));
+
+  const assetClasses = [...assetMap.entries()]
+    .map(([name, value]) => ({ name, value, pctOfPortfolio: pct(value, totalValue) }))
+    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+
+  const geographies = [...geoMap.entries()]
+    .map(([name, value]) => ({ name, value, pctOfInvested: pct(value, investedValue) }))
+    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+
+  const marketCaps = VALID_CAPS.map(name => {
+    const value = capMap.get(name) || 0;
+    return { name, value, pctOfEquities: pct(value, equityValue) };
+  });
+
+  const sectors = GICS_SECTORS.map(sector => {
+    const value = sectorMap.get(sector) || 0;
+    const pctOfEquities = pct(value, equityValue);
+    const benchmarkPct = SP500_SECTOR_BENCHMARK[sector] || 0;
+    return { sector, value, pctOfEquities, benchmarkPct, deltaPct: pctOfEquities - benchmarkPct };
+  }).sort((a, b) => b.value - a.value || b.benchmarkPct - a.benchmarkPct);
+
+  const companyExposures = [...companyMap.values()]
+    .map(c => ({
+      company: c.company,
+      name: c.name,
+      directValue: c.directValue,
+      fundValue: c.fundValue,
+      totalValue: c.totalValue,
+      pctOfPortfolio: pct(c.totalValue, totalValue),
+      sources: [...c.sources].sort(),
+    }))
+    .sort((a, b) => b.totalValue - a.totalValue || a.company.localeCompare(b.company));
+
+  const wrapperGroups = [...wrapperMap.values()]
+    .filter(w => w.tickers.size >= 2)
+    .map(w => ({
+      canonicalKey: w.canonicalKey,
+      name: w.name,
+      tickers: [...w.tickers].sort(),
+      value: w.value,
+      pctOfPortfolio: pct(w.value, totalValue),
+    }))
+    .sort((a, b) => b.value - a.value || a.canonicalKey.localeCompare(b.canonicalKey));
+
+  return {
+    totalValue,
+    classifiedValue,
+    unclassifiedValue,
+    investedValue,
+    equityValue,
+    otherFundConstituentsValue,
+    unclassifiedTickers,
+    assetClasses,
+    geographies,
+    marketCaps,
+    sectors,
+    companyExposures,
+    wrapperGroups,
+  };
+}
+
 function exportBackupJSON(data = {}) {
-  return JSON.stringify({
+  const payload = {
     accounts: Array.isArray(data.accounts) ? data.accounts : [],
     holdings: Array.isArray(data.holdings) ? data.holdings : [],
     currentPrices: data.currentPrices || null,
     networthSnapshots: Array.isArray(data.networthSnapshots) ? data.networthSnapshots : [],
-  });
+  };
+  if (data.tickerProfiles && typeof data.tickerProfiles === 'object' && Object.keys(data.tickerProfiles).length > 0) {
+    payload.tickerProfiles = data.tickerProfiles;
+  }
+  return JSON.stringify(payload);
 }
 
 function importBackupJSON(jsonString) {
@@ -1002,9 +1885,22 @@ function importBackupJSON(jsonString) {
   }
   const { snapshots: networthSnapshots } = migrateSnapshots(rawSnapshots);
 
+  // Validate optional tickerProfiles
+  let tickerProfiles = {};
+  if (parsed.tickerProfiles != null) {
+    if (typeof parsed.tickerProfiles !== 'object' || Array.isArray(parsed.tickerProfiles)) {
+      return { ok: false, error: '"tickerProfiles" must be an object mapping tickers to profiles.' };
+    }
+    for (const [ticker, rawProfile] of Object.entries(parsed.tickerProfiles)) {
+      const pRes = validateTickerProfile(ticker, rawProfile);
+      if (!pRes.ok) return { ok: false, error: pRes.error };
+      tickerProfiles[pRes.ticker] = pRes.profile;
+    }
+  }
+
   return {
     ok: true,
-    data: { accounts, holdings, currentPrices, networthSnapshots },
+    data: { accounts, holdings, currentPrices, networthSnapshots, tickerProfiles },
   };
 }
 
@@ -1015,6 +1911,7 @@ const state = {
   holdings: [],
   currentPrices: null,       // { fetchedAt: 'YYYY-MM-DD', prices: { TICKER: price } }
   networthSnapshots: [],
+  tickerProfiles: {},        // custom / override security profiles
   userConfig: { accounts: [] },
 
   // pending prices being edited in Prices view (not yet saved)
@@ -1064,6 +1961,7 @@ function loadData() {
       const d = JSON.parse(raw);
       state.holdings = d.holdings || [];
       state.currentPrices = d.currentPrices || null;
+      state.tickerProfiles = (d.tickerProfiles && typeof d.tickerProfiles === 'object') ? d.tickerProfiles : {};
       const { snapshots, dirty } = migrateSnapshots(d.networthSnapshots || []);
       state.networthSnapshots = snapshots;
       if (dirty) saveData();
@@ -1076,6 +1974,7 @@ function saveData() {
     holdings: state.holdings,
     currentPrices: state.currentPrices,
     networthSnapshots: state.networthSnapshots,
+    tickerProfiles: state.tickerProfiles,
   }));
 }
 
@@ -1095,6 +1994,7 @@ document.querySelectorAll('nav button[data-view]').forEach(btn => {
 function renderView(id) {
   if (id === 'upload')    renderUploadView();
   if (id === 'portfolio') renderPortfolioView();
+  if (id === 'diversity') renderDiversityView();
   if (id === 'prices')    renderPricesView();
   if (id === 'history')   renderHistoryView();
   if (id === 'settings')  renderSettingsView();
@@ -1420,6 +2320,353 @@ document.getElementById('port-snapshot-btn').addEventListener('click', () => {
   btn.textContent = 'Saved!';
   btn.disabled = true;
   setTimeout(() => { btn.textContent = 'Save Snapshot'; btn.disabled = false; }, 2000);
+});
+
+// ══════════════════════════════════════════════════
+//  DIVERSITY VIEW
+// ══════════════════════════════════════════════════
+function fmtWeightPct(n) {
+  if (n == null || !isFinite(n)) return '—';
+  return n.toFixed(1) + '%';
+}
+
+function escapeHtmlAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function updateProfileFormFields() {
+  const type = document.getElementById('dp-type').value;
+  document.getElementById('dp-proxy-fields').style.display      = type === 'proxy' ? '' : 'none';
+  document.getElementById('dp-common-fields').style.display     = type === 'proxy' ? 'none' : '';
+  document.getElementById('dp-asset-class-wrap').style.display  = type === 'cash'  ? 'none' : '';
+  document.getElementById('dp-stock-fields').style.display      = type === 'stock' ? '' : 'none';
+  document.getElementById('dp-fund-fields').style.display       = type === 'fund'  ? '' : 'none';
+}
+
+function openProfileEditorForTicker(ticker) {
+  const card = document.getElementById('div-profiles-card');
+  card.style.display = '';
+  document.getElementById('dp-form-error').style.display = 'none';
+  document.getElementById('dp-form-success').style.display = 'none';
+
+  const upper = (ticker || '').trim().toUpperCase();
+  document.getElementById('dp-ticker').value = upper;
+  const existing = state.tickerProfiles[upper] || DEFAULT_TICKER_PROFILES[upper];
+
+  if (existing) {
+    const type = existing.proxyTicker ? 'proxy' : (existing.type || 'stock');
+    document.getElementById('dp-type').value = type;
+    document.getElementById('dp-name').value = existing.name || '';
+    document.getElementById('dp-proxy-ticker').value = existing.proxyTicker || '';
+    document.getElementById('dp-asset-class').value = existing.assetClass || 'Equity';
+    document.getElementById('dp-geography').value = existing.geography || 'US';
+    document.getElementById('dp-sector').value = existing.sector || 'Information Technology';
+    document.getElementById('dp-cap').value = existing.cap || 'Large';
+    document.getElementById('dp-company').value = existing.company || '';
+    document.getElementById('dp-sectors-json').value = existing.sectors ? JSON.stringify(existing.sectors) : '';
+    document.getElementById('dp-caps-json').value = existing.capWeights ? JSON.stringify(existing.capWeights) : '';
+    document.getElementById('dp-holdings-json').value = existing.topHoldings ? JSON.stringify(existing.topHoldings) : '';
+  } else {
+    document.getElementById('dp-type').value = 'stock';
+    document.getElementById('dp-name').value = '';
+    document.getElementById('dp-proxy-ticker').value = '';
+    document.getElementById('dp-asset-class').value = 'Equity';
+    document.getElementById('dp-geography').value = 'US';
+    document.getElementById('dp-sector').value = 'Information Technology';
+    document.getElementById('dp-cap').value = 'Large';
+    document.getElementById('dp-company').value = '';
+    document.getElementById('dp-sectors-json').value = '';
+    document.getElementById('dp-caps-json').value = '';
+    document.getElementById('dp-holdings-json').value = '';
+  }
+  updateProfileFormFields();
+  document.getElementById('dp-ticker').focus();
+}
+
+function renderCustomProfilesTable() {
+  const entries = Object.entries(state.tickerProfiles).sort(([a], [b]) => a.localeCompare(b));
+  const wrap = document.getElementById('div-custom-profiles-wrap');
+  const tbody = document.getElementById('div-custom-profiles-tbody');
+  if (entries.length === 0) {
+    wrap.style.display = 'none';
+    tbody.innerHTML = '';
+    return;
+  }
+  wrap.style.display = '';
+  tbody.innerHTML = entries.map(([t, p]) => {
+    let summary = '';
+    if (p.type === 'proxy') summary = `Proxy → ${p.proxyTicker}`;
+    else if (p.type === 'cash') summary = `Cash (${p.geography})`;
+    else if (p.type === 'stock') summary = `${p.assetClass} · ${p.geography} · ${p.sector} · ${p.cap}`;
+    else summary = `${p.assetClass} · ${p.geography} · ${Object.keys(p.sectors || {}).length} sector(s)`;
+    return `<tr>
+      <td><strong>${escapeHtmlAttr(t)}</strong></td>
+      <td>${escapeHtmlAttr(p.type)}</td>
+      <td>${escapeHtmlAttr(summary)}</td>
+      <td style="text-align:right;white-space:nowrap;">
+        <button class="btn-secondary btn-sm" onclick="openProfileEditorForTicker('${escapeHtmlAttr(t)}')">Edit</button>
+        <button class="btn-secondary btn-sm" onclick="deleteCustomProfile('${escapeHtmlAttr(t)}')" style="margin-left:4px;color:#c62828;">Remove</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function deleteCustomProfile(ticker) {
+  delete state.tickerProfiles[ticker];
+  saveData();
+  renderDiversityView();
+}
+
+function renderDiversityView() {
+  const noHoldEl   = document.getElementById('div-no-holdings');
+  const noPricesEl = document.getElementById('div-no-prices');
+  const unclassEl  = document.getElementById('div-unclassified-alert');
+  const contentEl  = document.getElementById('div-content');
+  const hide       = state.hideBalances;
+
+  renderCustomProfilesTable();
+
+  if (state.holdings.length === 0) {
+    noHoldEl.style.display   = '';
+    noPricesEl.style.display = 'none';
+    unclassEl.style.display  = 'none';
+    contentEl.style.display  = 'none';
+    document.getElementById('div-total-value').textContent    = '—';
+    document.getElementById('div-top5-pct').textContent       = '—';
+    document.getElementById('div-geo-split').textContent      = '—';
+    document.getElementById('div-classified-pct').textContent = '—';
+    return;
+  }
+
+  noHoldEl.style.display = 'none';
+  const priceMap  = state.currentPrices ? state.currentPrices.prices : {};
+  const positions = computePortfolioValue(aggregateHoldingsByTicker(state.holdings), priceMap);
+  const div       = computePortfolioDiversity(positions, state.tickerProfiles, DEFAULT_TICKER_PROFILES);
+
+  // Unclassified alert (even if unpriced)
+  if (div.unclassifiedTickers.length > 0) {
+    const chips = div.unclassifiedTickers.map(u => {
+      const pctLabel = div.totalValue > 0 && u.value > 0 ? ` (${fmtWeightPct(u.pctOfPortfolio)})` : '';
+      return `<button type="button" class="div-classify-chip" data-ticker="${escapeHtmlAttr(u.ticker)}">+ Classify ${escapeHtmlAttr(u.ticker)}${pctLabel}</button>`;
+    }).join('');
+    unclassEl.innerHTML = `<div><strong>${div.unclassifiedTickers.length} unclassified ticker(s)</strong> — click a ticker below to assign its sector, asset class, or proxy fund:</div><div>${chips}</div>`;
+    unclassEl.style.display = '';
+  } else {
+    unclassEl.style.display = 'none';
+    unclassEl.innerHTML = '';
+  }
+
+  if (div.totalValue <= 0) {
+    noPricesEl.style.display = '';
+    contentEl.style.display  = 'none';
+    document.getElementById('div-total-value').textContent    = '—';
+    document.getElementById('div-top5-pct').textContent       = '—';
+    document.getElementById('div-geo-split').textContent      = '—';
+    document.getElementById('div-classified-pct').textContent = '—';
+    return;
+  }
+
+  noPricesEl.style.display = 'none';
+  contentEl.style.display  = '';
+
+  // Banner stats
+  document.getElementById('div-total-value').textContent = fmtDisplayCurrency(div.totalValue, hide);
+  const top5Pct = div.companyExposures.slice(0, 5).reduce((s, c) => s + c.pctOfPortfolio, 0);
+  document.getElementById('div-top5-pct').textContent = fmtWeightPct(top5Pct);
+
+  const usGeo   = div.geographies.find(g => g.name === 'US');
+  const intlGeo = div.geographies.find(g => g.name === 'International');
+  const usPct   = usGeo ? usGeo.pctOfInvested : 0;
+  const intlPct = intlGeo ? intlGeo.pctOfInvested : 0;
+  document.getElementById('div-geo-split').textContent = div.investedValue > 0
+    ? `${fmtWeightPct(usPct)} / ${fmtWeightPct(intlPct)}`
+    : '—';
+
+  const classifiedPct = (div.classifiedValue / div.totalValue) * 100;
+  document.getElementById('div-classified-pct').textContent = fmtWeightPct(classifiedPct);
+
+  // 1. Top Company Exposures table
+  const compRows = div.companyExposures.slice(0, 15).map(c => {
+    const barClass = c.pctOfPortfolio >= 10 ? 'high' : (c.pctOfPortfolio >= 5 ? 'warn' : '');
+    const badge = c.pctOfPortfolio >= 10
+      ? '<span class="div-badge div-badge-high">&ge;10%</span>'
+      : (c.pctOfPortfolio >= 5 ? '<span class="div-badge div-badge-warn">&ge;5%</span>' : '');
+    const widthPct = Math.min(100, c.pctOfPortfolio * 2.5);
+    return `<tr>
+      <td><strong>${escapeHtmlAttr(c.company)}</strong> <span style="color:#666;font-size:12px;">${escapeHtmlAttr(c.name !== c.company ? c.name : '')}</span>${badge}</td>
+      <td class="td-num">${c.directValue > 0 ? fmtDisplayCurrency(c.directValue, hide) : '—'}</td>
+      <td class="td-num">${c.fundValue > 0 ? fmtDisplayCurrency(c.fundValue, hide) : '—'}</td>
+      <td class="td-num"><strong>${fmtDisplayCurrency(c.totalValue, hide)}</strong></td>
+      <td class="td-num">
+        <div class="div-bar-wrap">
+          <div class="div-bar-track"><div class="div-bar-fill ${barClass}" style="width:${widthPct.toFixed(1)}%"></div></div>
+          <span>${fmtWeightPct(c.pctOfPortfolio)}</span>
+        </div>
+      </td>
+      <td class="div-sources">${escapeHtmlAttr(c.sources.join(', '))}</td>
+    </tr>`;
+  });
+
+  if (div.otherFundConstituentsValue > 0.01) {
+    const otherPct = (div.otherFundConstituentsValue / div.totalValue) * 100;
+    compRows.push(`<tr style="color:#666;background:#fafafa;">
+      <td><em>Other Diversified Fund Constituents</em></td>
+      <td class="td-num">—</td>
+      <td class="td-num">${fmtDisplayCurrency(div.otherFundConstituentsValue, hide)}</td>
+      <td class="td-num">${fmtDisplayCurrency(div.otherFundConstituentsValue, hide)}</td>
+      <td class="td-num">${fmtWeightPct(otherPct)}</td>
+      <td class="div-sources">Broad index tail</td>
+    </tr>`);
+  }
+  document.getElementById('div-companies-tbody').innerHTML = compRows.join('') || '<tr><td colspan="6" class="empty-state">No equity company exposures found.</td></tr>';
+
+  // 2. Overlapping Wrapper & Share-Class Groups
+  const wrapCard = document.getElementById('div-wrappers-card');
+  if (div.wrapperGroups.length > 0) {
+    wrapCard.style.display = '';
+    document.getElementById('div-wrappers-tbody').innerHTML = div.wrapperGroups.map(w => `<tr>
+      <td><strong>${escapeHtmlAttr(w.canonicalKey)}</strong> <span style="color:#666;font-size:12px;">${escapeHtmlAttr(w.name !== w.canonicalKey ? w.name : '')}</span></td>
+      <td class="div-sources">${escapeHtmlAttr(w.tickers.join(' + '))}</td>
+      <td class="td-num"><strong>${fmtDisplayCurrency(w.value, hide)}</strong></td>
+      <td class="td-num">${fmtWeightPct(w.pctOfPortfolio)}</td>
+    </tr>`).join('');
+  } else {
+    wrapCard.style.display = 'none';
+  }
+
+  // 3. Look-Through GICS Sector Breakdown vs S&P 500
+  document.getElementById('div-sectors-tbody').innerHTML = div.sectors.map(s => {
+    const deltaSign = s.deltaPct > 0.05 ? '+' : '';
+    const deltaCls  = s.deltaPct >= 5 ? 'div-delta-pos' : (s.deltaPct <= -5 ? 'div-delta-neg' : '');
+    return `<tr>
+      <td><strong>${escapeHtmlAttr(s.sector)}</strong></td>
+      <td class="td-num">${fmtDisplayCurrency(s.value, hide)}</td>
+      <td class="td-num">${fmtWeightPct(s.pctOfEquities)}</td>
+      <td class="td-num" style="color:#777;">${fmtWeightPct(s.benchmarkPct)}</td>
+      <td class="td-num ${deltaCls}">${deltaSign}${fmtWeightPct(s.deltaPct)}</td>
+    </tr>`;
+  }).join('');
+
+  // 4. Asset Class, Geography, Market Cap
+  document.getElementById('div-asset-tbody').innerHTML = div.assetClasses.map(a => `<tr>
+    <td><strong>${escapeHtmlAttr(a.name)}</strong></td>
+    <td class="td-num">${fmtDisplayCurrency(a.value, hide)}</td>
+    <td class="td-num">${fmtWeightPct(a.pctOfPortfolio)}</td>
+  </tr>`).join('');
+
+  document.getElementById('div-geo-tbody').innerHTML = div.geographies.length > 0
+    ? div.geographies.map(g => `<tr>
+        <td><strong>${escapeHtmlAttr(g.name)}</strong></td>
+        <td class="td-num">${fmtDisplayCurrency(g.value, hide)}</td>
+        <td class="td-num">${fmtWeightPct(g.pctOfInvested)}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="3" class="empty-state">No non-cash invested assets.</td></tr>';
+
+  document.getElementById('div-cap-tbody').innerHTML = div.marketCaps.map(c => `<tr>
+    <td><strong>${escapeHtmlAttr(c.name)}</strong></td>
+    <td class="td-num">${fmtDisplayCurrency(c.value, hide)}</td>
+    <td class="td-num">${fmtWeightPct(c.pctOfEquities)}</td>
+  </tr>`).join('');
+}
+
+document.getElementById('div-total-value-stat').addEventListener('dblclick', () => {
+  state.hideBalances = !state.hideBalances;
+  renderDiversityView();
+});
+
+document.getElementById('div-toggle-profiles-btn').addEventListener('click', () => {
+  const card = document.getElementById('div-profiles-card');
+  const willShow = card.style.display === 'none';
+  card.style.display = willShow ? '' : 'none';
+  if (willShow) updateProfileFormFields();
+});
+
+document.getElementById('div-close-profiles-btn').addEventListener('click', () => {
+  document.getElementById('div-profiles-card').style.display = 'none';
+});
+
+document.getElementById('div-unclassified-alert').addEventListener('click', e => {
+  const chip = e.target.closest('.div-classify-chip');
+  if (!chip) return;
+  openProfileEditorForTicker(chip.dataset.ticker);
+});
+
+document.getElementById('dp-type').addEventListener('change', updateProfileFormFields);
+
+document.getElementById('dp-save-btn').addEventListener('click', () => {
+  const errEl = document.getElementById('dp-form-error');
+  const okEl  = document.getElementById('dp-form-success');
+  errEl.style.display = 'none';
+  okEl.style.display  = 'none';
+
+  const ticker = document.getElementById('dp-ticker').value.trim().toUpperCase();
+  const type   = document.getElementById('dp-type').value;
+  const name   = document.getElementById('dp-name').value.trim();
+
+  let rawProfile = { type, ...(name ? { name } : {}) };
+  if (type === 'proxy') {
+    rawProfile.proxyTicker = document.getElementById('dp-proxy-ticker').value.trim();
+  } else if (type === 'cash') {
+    rawProfile.geography = document.getElementById('dp-geography').value;
+  } else if (type === 'stock') {
+    rawProfile.assetClass = document.getElementById('dp-asset-class').value;
+    rawProfile.geography  = document.getElementById('dp-geography').value;
+    rawProfile.sector     = document.getElementById('dp-sector').value;
+    rawProfile.cap        = document.getElementById('dp-cap').value;
+    const company = document.getElementById('dp-company').value.trim();
+    if (company) rawProfile.company = company;
+  } else if (type === 'fund') {
+    rawProfile.assetClass = document.getElementById('dp-asset-class').value;
+    rawProfile.geography  = document.getElementById('dp-geography').value;
+    const parseOptJson = (id, label) => {
+      const txt = document.getElementById(id).value.trim();
+      if (!txt) return { ok: true, val: {} };
+      try { return { ok: true, val: JSON.parse(txt) }; }
+      catch (err) { return { ok: false, error: `Invalid JSON in ${label}: ${err.message}` }; }
+    };
+    const sRes = parseOptJson('dp-sectors-json', 'Sector Weights');
+    if (!sRes.ok) { showError(errEl, sRes.error); return; }
+    const cRes = parseOptJson('dp-caps-json', 'Market-Cap Weights');
+    if (!cRes.ok) { showError(errEl, cRes.error); return; }
+    const hRes = parseOptJson('dp-holdings-json', 'Top Holdings');
+    if (!hRes.ok) { showError(errEl, hRes.error); return; }
+    rawProfile.sectors     = sRes.val;
+    rawProfile.capWeights  = cRes.val;
+    rawProfile.topHoldings = hRes.val;
+  }
+
+  const res = validateTickerProfile(ticker, rawProfile);
+  if (!res.ok) { showError(errEl, res.error); return; }
+
+  state.tickerProfiles[res.ticker] = res.profile;
+  saveData();
+  okEl.textContent = `Saved profile for ${res.ticker}.`;
+  okEl.style.display = '';
+  renderDiversityView();
+});
+
+document.getElementById('dp-export-btn').addEventListener('click', () => {
+  document.getElementById('dp-import-field').value = exportTickerProfilesJSON(state.tickerProfiles);
+});
+
+document.getElementById('dp-import-btn').addEventListener('click', () => {
+  const errEl = document.getElementById('dp-import-error');
+  const okEl  = document.getElementById('dp-import-success');
+  errEl.style.display = 'none';
+  okEl.style.display  = 'none';
+
+  const raw = document.getElementById('dp-import-field').value.trim();
+  if (!raw) { showError(errEl, 'Paste a ticker profiles JSON object first.'); return; }
+
+  const res = importTickerProfilesJSON(raw);
+  if (!res.ok) { showError(errEl, res.error); return; }
+
+  state.tickerProfiles = { ...state.tickerProfiles, ...res.tickerProfiles };
+  saveData();
+  document.getElementById('dp-import-field').value = '';
+  okEl.textContent = `Imported ${Object.keys(res.tickerProfiles).length} ticker profile(s).`;
+  okEl.style.display = '';
+  renderDiversityView();
 });
 
 // ══════════════════════════════════════════════════
@@ -1827,6 +3074,7 @@ document.getElementById('settings-export-btn').addEventListener('click', () => {
     holdings: state.holdings,
     currentPrices: state.currentPrices,
     networthSnapshots: state.networthSnapshots,
+    tickerProfiles: state.tickerProfiles,
   });
   document.getElementById('settings-export-field').value = json;
   document.getElementById('settings-export-pretty').textContent = JSON.stringify(JSON.parse(json), null, 2);
@@ -1857,6 +3105,7 @@ document.getElementById('settings-import-btn').addEventListener('click', () => {
   state.holdings            = result.data.holdings;
   state.currentPrices       = result.data.currentPrices;
   state.networthSnapshots   = result.data.networthSnapshots;
+  state.tickerProfiles      = result.data.tickerProfiles || {};
   state.pendingPrices       = {};
   saveConfig();
   saveData();
@@ -1884,6 +3133,8 @@ window.__investmentLib = {
   computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
   aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary, buildHoldingsTree, buildHistoryTree, toggleSnapshotCollapsed, migrateSnapshots,
   formatAccountKey, renameHoldingsAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON,
+  DEFAULT_TICKER_PROFILES, SP500_SECTOR_BENCHMARK,
+  resolveTickerProfile, validateTickerProfile, exportTickerProfilesJSON, importTickerProfilesJSON, computePortfolioDiversity,
   fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares,
 };
 </script>

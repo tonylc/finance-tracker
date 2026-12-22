@@ -86,6 +86,10 @@ function runTests() {
     buildHoldingsTree, buildHistoryTree, toggleSnapshotCollapsed, migrateSnapshots,
     formatAccountKey, renameHoldingsAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON,
     exportBackupJSON, importBackupJSON,
+    DEFAULT_TICKER_PROFILES, SP500_SECTOR_BENCHMARK,
+    resolveTickerProfile, validateTickerProfile,
+    exportTickerProfilesJSON, importTickerProfilesJSON,
+    computePortfolioDiversity,
     fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares,
     parseCSV,
   } = lib;
@@ -925,6 +929,12 @@ function runTests() {
       const parsed = JSON.parse(exportBackupJSON({}));
       assertEqual(parsed, { accounts: [], holdings: [], currentPrices: null, networthSnapshots: [] });
     });
+
+    test('includes tickerProfiles when non-empty custom profiles are provided', () => {
+      const custom = { NEWCO: { type: 'stock', company: 'NEWCO', assetClass: 'Equity', geography: 'US', sector: 'Health Care', cap: 'Mid' } };
+      const parsed = JSON.parse(exportBackupJSON({ tickerProfiles: custom }));
+      assertEqual(parsed.tickerProfiles.NEWCO.sector, 'Health Care');
+    });
   });
 
   // ══ §importBackupJSON ════════════════════════════════════════════════════
@@ -1007,6 +1017,321 @@ function runTests() {
       assertEqual(res.ok, true);
       assertEqual(res.data.networthSnapshots[0].totalCostBasis, 0);
       assertEqual(res.data.networthSnapshots[0].accounts, {});
+    });
+
+    test('restores optional tickerProfiles when valid and rejects invalid tickerProfiles', () => {
+      const custom = { NEWCO: { type: 'stock', company: 'NEWCO', assetClass: 'Equity', geography: 'US', sector: 'Health Care', cap: 'Mid' } };
+      const okRes = importBackupJSON(JSON.stringify({ ...validBackup, tickerProfiles: custom }));
+      assertEqual(okRes.ok, true);
+      assertEqual(okRes.data.tickerProfiles.NEWCO.sector, 'Health Care');
+
+      const badRes = importBackupJSON(JSON.stringify({ ...validBackup, tickerProfiles: { BAD: { type: 'proxy', proxyTicker: 'BAD' } } }));
+      assertEqual(badRes.ok, false);
+    });
+  });
+
+  // ══ §parseCSV ════════════════════════════════════════════════════════════
+  suite('parseCSV', () => {
+    test('parses standard comma-separated rows and strips blank lines', () => {
+      const rows = parseCSV('VTI,100,215.00\n\nBND,50,73.00\n');
+      assertEqual(rows, [['VTI', '100', '215.00'], ['BND', '50', '73.00']]);
+    });
+
+    test('preserves commas inside double-quoted fields', () => {
+      const rows = parseCSV('VTI,"Vanguard, Inc. Total Stock",100');
+      assertEqual(rows, [['VTI', 'Vanguard, Inc. Total Stock', '100']]);
+    });
+
+    test('handles CRLF line endings and UTF-8 BOM', () => {
+      const rows = parseCSV('\uFEFFVTI,100\r\nBND,50\r\n');
+      assertEqual(rows, [['VTI', '100'], ['BND', '50']]);
+    });
+
+    test('handles escaped double quotes inside quoted fields', () => {
+      const rows = parseCSV('VTI,"Fund ""Alpha"" ETF",10');
+      assertEqual(rows, [['VTI', 'Fund "Alpha" ETF', '10']]);
+    });
+  });
+
+  // ══ §exportAccountsJSON & importAccountsJSON ═════════════════════════════
+  suite('exportAccountsJSON', () => {
+    test('serializes accounts array to minified JSON that round-trips', () => {
+      const accounts = [{ id: '1', branch: 'Vanguard', name: 'Roth IRA', last4: '1234', inputCsvFormat: ['ticker', 'shares'] }];
+      const json = exportAccountsJSON(accounts);
+      assert(!json.includes('\n'), 'should be minified');
+      assertEqual(JSON.parse(json), accounts);
+    });
+  });
+
+  suite('importAccountsJSON', () => {
+    test('accepts valid JSON array of accounts', () => {
+      const json = JSON.stringify([{ id: '1', name: 'Vanguard', last4: '1234', inputCsvFormat: ['ticker', 'shares'] }]);
+      const res = importAccountsJSON(json);
+      assertEqual(res.ok, true);
+      assertEqual(res.accounts.length, 1);
+    });
+
+    test('rejects invalid JSON syntax', () => {
+      assertEqual(importAccountsJSON('{bad').ok, false);
+    });
+
+    test('rejects non-array JSON', () => {
+      assertEqual(importAccountsJSON('{"accounts":[]}').ok, false);
+    });
+
+    test('rejects account with missing name', () => {
+      const res = importAccountsJSON(JSON.stringify([{ last4: '1234', inputCsvFormat: ['ticker', 'shares'] }]));
+      assertEqual(res.ok, false);
+    });
+
+    test('rejects account with invalid last4', () => {
+      const res = importAccountsJSON(JSON.stringify([{ name: 'Vanguard', last4: '12', inputCsvFormat: ['ticker', 'shares'] }]));
+      assertEqual(res.ok, false);
+    });
+
+    test('rejects account with missing inputCsvFormat array', () => {
+      const res = importAccountsJSON(JSON.stringify([{ name: 'Vanguard', last4: '1234' }]));
+      assertEqual(res.ok, false);
+    });
+  });
+
+  // ══ §resolveTickerProfile ═════════════════════════════════════════════════
+  suite('resolveTickerProfile', () => {
+    const baseDefaults = {
+      VOO: {
+        type: 'fund', name: 'Vanguard S&P 500 ETF', assetClass: 'Equity', geography: 'US',
+        sectors: { 'Information Technology': 0.6, 'Financials': 0.4 },
+        capWeights: { Large: 1.0 },
+        topHoldings: { AAPL: 0.1 },
+      },
+      VFIAX: { type: 'proxy', proxyTicker: 'VOO', name: 'Vanguard 500 Index Admiral' },
+      GOOGL: { type: 'stock', name: 'Alphabet Inc.', company: 'GOOGL', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+      GOOG:  { type: 'stock', name: 'Alphabet Inc. Class C', company: 'GOOGL', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+    };
+
+    test('given a direct stock, returns profile with canonicalTicker from company field', () => {
+      const p = resolveTickerProfile('goog', {}, baseDefaults);
+      assertEqual(p.type, 'stock');
+      assertEqual(p.canonicalTicker, 'GOOGL');
+      assertEqual(p.sector, 'Communication Services');
+    });
+
+    test('given a proxy ticker, resolves target fund attributes and records canonicalTicker and proxiedFrom', () => {
+      const p = resolveTickerProfile('vfiax', {}, baseDefaults);
+      assertEqual(p.type, 'fund');
+      assertEqual(p.canonicalTicker, 'VOO');
+      assertEqual(p.proxiedFrom, 'VFIAX');
+      assertEqual(p.topHoldings.AAPL, 0.1);
+    });
+
+    test('given a custom profile override, custom entry takes precedence over defaults', () => {
+      const custom = {
+        GOOG: { type: 'stock', name: 'Custom Alphabet', company: 'GOOGL', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+      };
+      const p = resolveTickerProfile('GOOG', custom, baseDefaults);
+      assertEqual(p.sector, 'Information Technology');
+      assertEqual(p.name, 'Custom Alphabet');
+    });
+
+    test('given an unknown ticker or circular proxy chain, returns null', () => {
+      assertEqual(resolveTickerProfile('UNKNOWN123', {}, baseDefaults), null);
+      const circular = {
+        A: { type: 'proxy', proxyTicker: 'B' },
+        B: { type: 'proxy', proxyTicker: 'A' },
+      };
+      assertEqual(resolveTickerProfile('A', {}, circular), null);
+    });
+  });
+
+  // ══ §validateTickerProfile ════════════════════════════════════════════════
+  suite('validateTickerProfile', () => {
+    test('given a valid stock profile, normalizes ticker and defaults company to ticker', () => {
+      const res = validateTickerProfile('msft', {
+        type: 'stock', name: 'Microsoft', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large',
+      });
+      assertEqual(res.ok, true);
+      assertEqual(res.ticker, 'MSFT');
+      assertEqual(res.profile.company, 'MSFT');
+    });
+
+    test('given a stock profile with missing sector or invalid cap, returns ok=false', () => {
+      assertEqual(validateTickerProfile('MSFT', {
+        type: 'stock', assetClass: 'Equity', geography: 'US', sector: '', cap: 'Large',
+      }).ok, false);
+      assertEqual(validateTickerProfile('MSFT', {
+        type: 'stock', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Mega',
+      }).ok, false);
+    });
+
+    test('given a proxy profile, normalizes proxyTicker and rejects self-referencing proxy', () => {
+      const okRes = validateTickerProfile('my500', { type: 'proxy', proxyTicker: 'voo' });
+      assertEqual(okRes.ok, true);
+      assertEqual(okRes.profile.proxyTicker, 'VOO');
+
+      const selfRes = validateTickerProfile('VOO', { type: 'proxy', proxyTicker: 'voo' });
+      assertEqual(selfRes.ok, false);
+    });
+
+    test('given a cash profile, defaults assetClass to Cash and requires geography', () => {
+      const res = validateTickerProfile('vmfxx', { type: 'cash', geography: 'US' });
+      assertEqual(res.ok, true);
+      assertEqual(res.profile.assetClass, 'Cash');
+      assertEqual(validateTickerProfile('vmfxx', { type: 'cash', geography: '' }).ok, false);
+    });
+
+    test('given a fund profile, accepts decimal weights in [0,1] and rejects weights > 1 or sum > 1.05', () => {
+      const okFund = validateTickerProfile('etf1', {
+        type: 'fund', assetClass: 'Equity', geography: 'US',
+        sectors: { 'Information Technology': 0.6, 'Financials': 0.4 },
+        capWeights: { Large: 0.8, Mid: 0.2 },
+        topHoldings: { AAPL: 0.12, MSFT: 0.10 },
+      });
+      assertEqual(okFund.ok, true);
+
+      const pctError = validateTickerProfile('etf1', {
+        type: 'fund', assetClass: 'Equity', geography: 'US',
+        sectors: { 'Information Technology': 60, 'Financials': 40 },
+      });
+      assertEqual(pctError.ok, false);
+
+      const sumError = validateTickerProfile('etf1', {
+        type: 'fund', assetClass: 'Equity', geography: 'US',
+        sectors: { 'Information Technology': 0.7, 'Financials': 0.5 },
+      });
+      assertEqual(sumError.ok, false);
+    });
+  });
+
+  // ══ §exportTickerProfilesJSON & §importTickerProfilesJSON ═════════════════
+  suite('exportTickerProfilesJSON & importTickerProfilesJSON', () => {
+    test('round-trips valid custom profiles JSON cleanly', () => {
+      const custom = {
+        NEWCO: { type: 'stock', name: 'NewCo', company: 'NEWCO', assetClass: 'Equity', geography: 'US', sector: 'Health Care', cap: 'Mid' },
+      };
+      const json = exportTickerProfilesJSON(custom);
+      const imported = importTickerProfilesJSON(json);
+      assertEqual(imported.ok, true);
+      assertEqual(imported.tickerProfiles.NEWCO.sector, 'Health Care');
+    });
+
+    test('given invalid JSON or invalid profile entry, returns ok=false with error', () => {
+      assertEqual(importTickerProfilesJSON('{bad').ok, false);
+      assertEqual(importTickerProfilesJSON('[]').ok, false);
+      const invalidEntry = JSON.stringify({ BAD: { type: 'proxy', proxyTicker: 'BAD' } });
+      assertEqual(importTickerProfilesJSON(invalidEntry).ok, false);
+    });
+  });
+
+  // ══ §computePortfolioDiversity ════════════════════════════════════════════
+  suite('computePortfolioDiversity', () => {
+    const testProfiles = {
+      VOO: {
+        type: 'fund', name: 'Vanguard S&P 500 ETF', assetClass: 'Equity', geography: 'US',
+        sectors: { 'Information Technology': 0.6, 'Communication Services': 0.4 },
+        capWeights: { Large: 1.0 },
+        topHoldings: { AAPL: 0.10, GOOGL: 0.03, GOOG: 0.02 },
+      },
+      VFIAX: { type: 'proxy', proxyTicker: 'VOO', name: 'Vanguard 500 Index Admiral' },
+      AAPL:  { type: 'stock', name: 'Apple Inc.', company: 'AAPL', assetClass: 'Equity', geography: 'US', sector: 'Information Technology', cap: 'Large' },
+      GOOGL: { type: 'stock', name: 'Alphabet Class A', company: 'GOOGL', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+      GOOG:  { type: 'stock', name: 'Alphabet Class C', company: 'GOOGL', assetClass: 'Equity', geography: 'US', sector: 'Communication Services', cap: 'Large' },
+      SHEL:  { type: 'stock', name: 'Shell PLC', company: 'SHEL', assetClass: 'Equity', geography: 'International', sector: 'Energy', cap: 'Large' },
+      COIN:  { type: 'stock', name: 'Coinbase', company: 'COIN', assetClass: 'Crypto-Linked Equity', geography: 'US', sector: 'Financials', cap: 'Mid' },
+      BND:   { type: 'fund', name: 'Vanguard Total Bond', assetClass: 'Fixed Income', geography: 'US', sectors: {}, capWeights: {}, topHoldings: {} },
+      VMFXX: { type: 'cash', name: 'Vanguard Money Market', assetClass: 'Cash', geography: 'US' },
+    };
+
+    test('given empty positions or unpriced holdings, returns zero totals and flags unpriced unknown tickers', () => {
+      const empty = computePortfolioDiversity([], {}, testProfiles);
+      assertEqual(empty.totalValue, 0);
+      assertEqual(empty.companyExposures, []);
+
+      const unpriced = computePortfolioDiversity([
+        { ticker: 'NEWCO', shares: 10, price: null, value: null },
+      ], {}, testProfiles);
+      assertEqual(unpriced.totalValue, 0);
+      assertEqual(unpriced.unclassifiedTickers.length, 1);
+      assertEqual(unpriced.unclassifiedTickers[0].ticker, 'NEWCO');
+    });
+
+    test('combines direct shares, proxied ETF topHoldings, and dual share classes into companyExposures and wrapperGroups', () => {
+      const positions = [
+        { ticker: 'VOO',   shares: 10, price: 100, value: 1000 },
+        { ticker: 'VFIAX', shares: 5,  price: 100, value: 500 },
+        { ticker: 'AAPL',  shares: 3,  price: 100, value: 300 },
+        { ticker: 'GOOG',  shares: 1.2, price: 100, value: 120 },
+        { ticker: 'GOOGL', shares: 0.8, price: 100, value: 80 },
+      ];
+      const res = computePortfolioDiversity(positions, {}, testProfiles);
+      assertEqual(res.totalValue, 2000);
+
+      const aapl = res.companyExposures.find(c => c.company === 'AAPL');
+      assertEqual(aapl.directValue, 300);
+      assertEqual(aapl.fundValue, 150);
+      assertEqual(aapl.totalValue, 450);
+      assertEqual(aapl.pctOfPortfolio, 22.5);
+      assertEqual(aapl.sources, ['AAPL', 'VFIAX', 'VOO']);
+
+      const googl = res.companyExposures.find(c => c.company === 'GOOGL');
+      assertEqual(googl.directValue, 200);
+      assertEqual(googl.fundValue, 75);
+      assertEqual(googl.totalValue, 275);
+      assertEqual(googl.pctOfPortfolio, 13.75);
+      assertEqual(googl.sources, ['GOOG', 'GOOGL', 'VFIAX', 'VOO']);
+
+      assertEqual(res.otherFundConstituentsValue, 1275);
+
+      assertEqual(res.wrapperGroups.length, 2);
+      assertEqual(res.wrapperGroups[0].canonicalKey, 'VOO');
+      assertEqual(res.wrapperGroups[0].tickers, ['VFIAX', 'VOO']);
+      assertEqual(res.wrapperGroups[0].value, 1500);
+      assertEqual(res.wrapperGroups[1].canonicalKey, 'GOOGL');
+      assertEqual(res.wrapperGroups[1].tickers, ['GOOG', 'GOOGL']);
+      assertEqual(res.wrapperGroups[1].value, 200);
+    });
+
+    test('computes asset class, geography, market-cap, sector benchmark deltas, and unclassified bucket accurately', () => {
+      const positions = [
+        { ticker: 'VOO',   shares: 10, price: 100, value: 1000 },
+        { ticker: 'SHEL',  shares: 4,  price: 100, value: 400 },
+        { ticker: 'COIN',  shares: 2,  price: 100, value: 200 },
+        { ticker: 'BND',   shares: 2,  price: 100, value: 200 },
+        { ticker: 'VMFXX', shares: 100, price: 1,  value: 100 },
+        { ticker: 'NEWCO', shares: 1,  price: 100, value: 100 },
+      ];
+      const res = computePortfolioDiversity(positions, {}, testProfiles);
+      assertEqual(res.totalValue, 2000);
+      assertEqual(res.classifiedValue, 1900);
+      assertEqual(res.unclassifiedValue, 100);
+      assertEqual(res.unclassifiedTickers, [{ ticker: 'NEWCO', value: 100, pctOfPortfolio: 5 }]);
+
+      const assetMap = Object.fromEntries(res.assetClasses.map(a => [a.name, a]));
+      assertEqual(assetMap['Equity'].pctOfPortfolio, 70);
+      assertEqual(assetMap['Crypto-Linked Equity'].pctOfPortfolio, 10);
+      assertEqual(assetMap['Fixed Income'].pctOfPortfolio, 10);
+      assertEqual(assetMap['Cash'].pctOfPortfolio, 5);
+      assertEqual(assetMap['Unclassified'].pctOfPortfolio, 5);
+
+      const geoMap = Object.fromEntries(res.geographies.map(g => [g.name, g]));
+      assertEqual(geoMap['US'].value, 1400);
+      assertEqual(geoMap['International'].value, 400);
+      assert(Math.abs(geoMap['International'].pctOfInvested - (400 / 1800) * 100) < 1e-9, 'Intl % of non-cash invested');
+
+      const capMap = Object.fromEntries(res.marketCaps.map(c => [c.name, c]));
+      assertEqual(capMap['Large'].pctOfEquities, 87.5);
+      assertEqual(capMap['Mid'].pctOfEquities, 12.5);
+      assertEqual(capMap['Small'].pctOfEquities, 0);
+
+      const tech = res.sectors.find(s => s.sector === 'Information Technology');
+      assertEqual(tech.value, 600);
+      assertEqual(tech.pctOfEquities, 37.5);
+      assert(Math.abs(tech.deltaPct - (37.5 - SP500_SECTOR_BENCHMARK['Information Technology'])) < 1e-9, 'tech delta matches benchmark');
+    });
+
+    test('built-in DEFAULT_TICKER_PROFILES resolves core ETFs, institutional wrappers, sweeps, and equities', () => {
+      for (const t of ['VOO', 'VFIAX', 'M219', 'VG529-500IDX', '7553', 'VTI', 'QQQM', 'VMFXX', 'MLBDP', 'MLDDP', 'AAPL', 'GOOG', 'SHEL']) {
+        assert(resolveTickerProfile(t, {}, DEFAULT_TICKER_PROFILES) !== null, `expected built-in profile for ${t}`);
+      }
     });
   });
 

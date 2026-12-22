@@ -12,19 +12,24 @@ A lightweight, client-side investment portfolio tracker (single-file HTML/JS, no
 
 ### 2. Portfolio
 - **Summary Banner**: Display Total Value, Cost Basis, Unrealized Gain, and Return % across all current holdings using the latest saved prices.
-- **Privacy Mode**: Double-clicking the Total Value header toggles hiding absolute balances (dollar values and shares) across Upload, Portfolio, and History while keeping Return % visible.
+- **Privacy Mode**: Double-clicking the Total Value header toggles hiding absolute balances (dollar values and shares) across Upload, Portfolio, Diversity, and History while keeping percentages (Return % and portfolio weights) visible.
 - **Positions Table**: Display aggregated positions grouped by branch → account with branch, account, and grand totals, plus alerts when holdings or prices are missing.
 - **Save Snapshot**: Persist a self-contained account-level networth snapshot to History.
 
-### 3. Prices
+### 3. Diversity
+- **Look-Through Company & Wrapper X-Ray**: Combine direct stock holdings with ETF/fund top-constituent weights and canonical share-class/proxy mappings to display true single-company concentration and multi-ticker wrapper groups.
+- **Sector, Asset Class, Geography & Market-Cap Breakdowns**: Display look-through GICS sector weights vs. S&P 500 benchmark deltas, asset class allocation, U.S. vs. International split, and Large/Mid/Small market-cap exposure.
+- **Unclassified Ticker Workflow & Custom Security Profiles**: Flag holdings missing a security profile, allow inline creation/override (`stock`, `proxy`, `fund`, `cash`) and JSON export/import of custom profiles persisted in `localStorage` and full backups.
+
+### 4. Prices
 - **Tracked Tickers**: Display only the unique, alphabetically sorted tickers currently present in `state.holdings`.
 - **Price Entry & Import**: Fetch current prices from Yahoo Finance (with graceful fallback), import a two-column `Ticker,Price` CSV, export tracked tickers as CSV, or enter/edit prices manually.
 - **Save Prices**: Persist the current price map and date to `localStorage`.
 
-### 4. History
+### 5. History
 - **Networth Sparkline**: Plot total portfolio value across saved snapshots chronologically.
 - **Snapshots Table**: Display self-contained historical snapshots organized by date (newest-first) → branch → account (alphabetical), with collapsible branch/account details under each date header, preserving past balances regardless of subsequent portfolio updates, with per-snapshot delete.
 
-### 5. Settings
+### 6. Settings
 - **Account Profiles**: Add, edit, and delete broker account profiles with optional branch, account name, 4-character alphanumeric `last4`, JSON column mapping, and automatic `accountKey` cascade across stored holdings when an account's name or `last4` is edited.
-- **Backup Export & Import**: Export and restore full JSON backups (`accounts`, `holdings`, `currentPrices`, `networthSnapshots`) or accounts-only JSON.
+- **Backup Export & Import**: Export and restore full JSON backups (`accounts`, `holdings`, `currentPrices`, `networthSnapshots`, and optional custom `tickerProfiles`) or accounts-only JSON.

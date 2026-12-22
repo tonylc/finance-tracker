@@ -1,0 +1,118 @@
+const { test, expect } = require('@playwright/test');
+const { seedAccounts, seedHoldings, VANGUARD_ACCOUNT, goToView } = require('./seed');
+
+test.describe('Diversity View', () => {
+  test('given overlapping funds, stocks, international equity, and cash, renders X-Ray look-through, wrapper groups, breakdowns, and respects Privacy Mode', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await seedHoldings(
+      page,
+      [
+        { id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VOO',   securityName: 'Vanguard S&P 500 ETF', shares: 10, costBasis: 4000 },
+        { id: 'h2', accountKey: 'Vanguard *1234', ticker: 'VFIAX', securityName: 'Vanguard 500 Admiral', shares: 5,  costBasis: 2000 },
+        { id: 'h3', accountKey: 'Vanguard *1234', ticker: 'AAPL',  securityName: 'Apple Inc',            shares: 5,  costBasis: 1000 },
+        { id: 'h4', accountKey: 'Vanguard *1234', ticker: 'SHEL',  securityName: 'Shell PLC',            shares: 10, costBasis: 800 },
+        { id: 'h5', accountKey: 'Vanguard *1234', ticker: 'VMFXX', securityName: 'Money Market',         shares: 500, costBasis: 500 },
+      ],
+      {
+        fetchedAt: '2026-05-21',
+        prices: { VOO: 500, VFIAX: 500, AAPL: 200, SHEL: 100, VMFXX: 1 },
+      }
+    );
+
+    await page.goto('index.html');
+    await goToView(page, 'diversity');
+
+    // Total = 5000 + 2500 + 1000 + 1000 + 500 = $10,000.00, 100% classified
+    await expect(page.locator('#div-total-value')).toContainText('$10,000.00');
+    await expect(page.locator('#div-classified-pct')).toContainText('100.0%');
+    await expect(page.locator('#div-unclassified-alert')).not.toBeVisible();
+
+    // Look-through company row combines direct AAPL + VOO/VFIAX ETF exposure
+    await expect(page.locator('#div-companies-tbody')).toContainText('AAPL');
+    await expect(page.locator('#div-companies-tbody')).toContainText('VFIAX');
+    await expect(page.locator('#div-companies-tbody')).toContainText('VOO');
+
+    // Wrapper group surfaces VOO + VFIAX ($7,500.00 / 75.0%)
+    await expect(page.locator('#div-wrappers-tbody')).toContainText('VFIAX');
+    await expect(page.locator('#div-wrappers-tbody')).toContainText('VOO');
+    await expect(page.locator('#div-wrappers-tbody')).toContainText('75.0%');
+
+    // Sector, Asset Class, and Geography tables render
+    await expect(page.locator('#div-sectors-tbody')).toContainText('Information Technology');
+    await expect(page.locator('#div-sectors-tbody')).toContainText('Energy');
+    await expect(page.locator('#div-asset-tbody')).toContainText('Equity');
+    await expect(page.locator('#div-asset-tbody')).toContainText('Cash');
+    await expect(page.locator('#div-geo-tbody')).toContainText('US');
+    await expect(page.locator('#div-geo-tbody')).toContainText('International');
+
+    // Double-click Analyzed Value to toggle Privacy Mode: masks $ values, keeps %
+    await page.locator('#div-total-value-stat').dblclick();
+    await expect(page.locator('#div-total-value')).toHaveText('••••••');
+    await expect(page.locator('#div-wrappers-tbody')).not.toContainText('$7,500.00');
+    await expect(page.locator('#div-wrappers-tbody')).toContainText('75.0%');
+  });
+
+  test('given an unclassified ticker, clicking its alert chip and saving a profile updates breakdowns and persists across reload', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await seedHoldings(
+      page,
+      [
+        { id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VOO',   securityName: 'Vanguard S&P 500 ETF', shares: 8,  costBasis: 3200 },
+        { id: 'h2', accountKey: 'Vanguard *1234', ticker: 'NEWCO', securityName: 'New Health Corp',      shares: 10, costBasis: 900 },
+      ],
+      {
+        fetchedAt: '2026-05-21',
+        prices: { VOO: 500, NEWCO: 100 },
+      }
+    );
+
+    await page.goto('index.html');
+    await goToView(page, 'diversity');
+
+    // $4,000 classified / $5,000 total = 80.0%
+    await expect(page.locator('#div-unclassified-alert')).toBeVisible();
+    await expect(page.locator('#div-unclassified-alert')).toContainText('NEWCO');
+    await expect(page.locator('#div-classified-pct')).toContainText('80.0%');
+
+    // Click chip to prefill inline profile form and classify as Mid-Cap US Health Care stock
+    await page.click('.div-classify-chip[data-ticker="NEWCO"]');
+    await expect(page.locator('#dp-ticker')).toHaveValue('NEWCO');
+    await page.selectOption('#dp-type', 'stock');
+    await page.selectOption('#dp-sector', 'Health Care');
+    await page.selectOption('#dp-cap', 'Mid');
+    await page.click('#dp-save-btn');
+
+    await expect(page.locator('#div-unclassified-alert')).not.toBeVisible();
+    await expect(page.locator('#div-classified-pct')).toContainText('100.0%');
+    await expect(page.locator('#div-companies-tbody')).toContainText('NEWCO');
+
+    // Reload and verify custom profile persisted in localStorage
+    await page.reload();
+    await goToView(page, 'diversity');
+    await expect(page.locator('#div-unclassified-alert')).not.toBeVisible();
+    await expect(page.locator('#div-classified-pct')).toContainText('100.0%');
+  });
+
+  test('submitting an invalid inline profile or invalid profiles JSON displays validation errors', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await seedHoldings(
+      page,
+      [{ id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VOO', securityName: 'Vanguard S&P 500', shares: 2, costBasis: 800 }],
+      { fetchedAt: '2026-05-21', prices: { VOO: 500 } }
+    );
+
+    await page.goto('index.html');
+    await goToView(page, 'diversity');
+
+    await page.click('#div-toggle-profiles-btn');
+    await page.fill('#dp-ticker', 'SELF');
+    await page.selectOption('#dp-type', 'proxy');
+    await page.fill('#dp-proxy-ticker', 'SELF');
+    await page.click('#dp-save-btn');
+    await expect(page.locator('#dp-form-error')).toBeVisible();
+
+    await page.fill('#dp-import-field', '{invalid-json');
+    await page.click('#dp-import-btn');
+    await expect(page.locator('#dp-import-error')).toBeVisible();
+  });
+});
