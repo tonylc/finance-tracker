@@ -12,7 +12,11 @@ Always run `node /home/user/finance-tracker/run-tests.js` and confirm all tests 
 
 ## Product Requirements
 
-Track basic feature/product requirements in `docs/requirements.md` (lightweight — no heavy engineering design doc). Update it when adding or changing user-facing features.
+Track basic feature/product requirements in `docs/requirements.md` (Finance Tracker) and `investment-tracker/docs/requirements.md` (Investment Tracker) — lightweight, no heavy engineering design doc. Update the relevant doc when adding or changing user-facing features.
+
+## BDD Phase 1 Approval Gate (All Features & Bug Fixes)
+
+Always follow `CLAUDE.md` strictly before editing any files: present a written Phase 1 plan with real unit test (`tests.html`) and E2E test (`e2e/*.spec.js`) code blocks plus any requirements doc updates, then **stop and wait for explicit user approval** — even for bug fixes or follow-up fixes on an active feature branch. Never skip Phase 1 approval.
 
 ## Push Reporting
 
