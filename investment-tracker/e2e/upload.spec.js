@@ -166,4 +166,26 @@ test.describe('Holdings Upload', () => {
     expect(chipTexts[1]).toContain('Robinhood — Roth IRA *2222');
     expect(chipTexts[2]).toContain('Vanguard *1234');
   });
+
+  test('uploading a CSV file with a leading header row via file picker skips the header and imports holdings', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await page.goto('index.html');
+    await goToView(page, 'upload');
+
+    await page.selectOption('#upload-acct-select', VANGUARD_ACCOUNT.id);
+    const csvWithHeader = 'Ticker,Security Name,Shares,Cost Basis Per Share\n' + VANGUARD_CSV;
+    await page.locator('#upload-file').setInputFiles({
+      name: 'vanguard.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csvWithHeader),
+    });
+
+    await expect(page.locator('#upload-file-name')).toHaveText('vanguard.csv');
+    await page.click('#upload-import-btn');
+
+    await expect(page.locator('#upload-success')).toBeVisible();
+    await expect(page.locator('#upload-holdings-tbody tr.holding-row')).toHaveCount(2);
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('VTI');
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('BND');
+  });
 });

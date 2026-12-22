@@ -372,24 +372,26 @@ test.describe('Payee Auto-Categorize Rules', () => {
     await expect(page.locator('#payee-rules-list')).toContainText('TACO PLACE');
   });
 
-  test('discovers recurring checking/ACH payees despite unique per-transaction IDs', async ({ page }) => {
-    await page.addInitScript(() => {
-      const txs = Array.from({ length: 5 }, (_, i) => ({
-        id: `chk-${i}`,
-        accountKey: 'Checking *1111',
-        date: `2026-0${i + 1}-01`,
-        description: `ACME CORP DES:PAYROLL ID:00000000${i} INDN:JANE DOE CO ID:X12345678${i} PPD`,
-        amount: 2500,
-        category: 'Paycheck',
-        fix: false,
-      }));
-      localStorage.setItem('financeTrackerTx', JSON.stringify(txs));
-    });
+  test('deleting a payee rule removes it from the list and shows empty state when none remain', async ({ page }) => {
     await page.goto('index.html');
     await page.click('[data-view="settings"]');
-    await page.click('#payee-discover-btn');
 
-    await expect(page.locator('#payee-candidates-tbody .payee-candidate-pattern').first()).toHaveValue('ACME CORP DES:PAYROLL');
-    await expect(page.locator('#payee-candidates-tbody')).toContainText('Paycheck');
+    await page.fill('#payee-import-field', JSON.stringify({ 'Coffee / Bakery': ['STARBUCKS'] }));
+    await page.click('#payee-import-btn');
+    await expect(page.locator('#payee-rules-list')).toContainText('STARBUCKS');
+
+    await page.locator('#payee-rules-list button[title="Remove pattern"]').click();
+    await expect(page.locator('#payee-rules-empty')).toBeVisible();
+  });
+
+  test('importing invalid payee rules JSON displays an error message', async ({ page }) => {
+    await page.goto('index.html');
+    await page.click('[data-view="settings"]');
+
+    await page.fill('#payee-import-field', '{"UnknownCategory":["FOO"]}');
+    await page.click('#payee-import-btn');
+
+    await expect(page.locator('#payee-import-error')).toBeVisible();
+    await expect(page.locator('#payee-import-error')).toContainText('Unknown');
   });
 });

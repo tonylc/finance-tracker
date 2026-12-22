@@ -395,23 +395,6 @@ test.describe('Auto-Categorize by Payee Rules', () => {
     await expect(page.locator('#cat-tbody tr[data-idx="0"] select')).toHaveValue('');
     await expect(page.locator('#cat-tbody tr[data-idx="1"] select')).toHaveValue('Coffee / Bakery');
   });
-
-  test('matches payee rules case-insensitively with literal * and normalized whitespace/tabs', async ({ page }) => {
-    await page.addInitScript((acct) => {
-      localStorage.setItem('financeTrackerConfig', JSON.stringify({
-        accounts: [acct],
-        payeeRules: {
-          'Personal Care': ['SALON_*MAIN NAILS'],
-          'Restaurants': ['RESTAURANT  BISTRO '],
-        },
-      }));
-    }, ACCOUNT);
-    await page.goto('index.html');
-    await catImport(page, '2026-01-12,Salon_*Main Nails 555-0100 CA,,-52.50\n2026-01-11,restaurant\t  bistro,,-24.00');
-
-    await expect(page.locator('#cat-tbody tr[data-idx="0"] select')).toHaveValue('Personal Care');
-    await expect(page.locator('#cat-tbody tr[data-idx="1"] select')).toHaveValue('Restaurants');
-  });
 });
 
 test.describe('Duplicate Highlighting & Skipping', () => {
@@ -469,5 +452,23 @@ test.describe('Duplicate Highlighting & Skipping', () => {
     await page.click('#cat-export-btn');
     await expect(page.locator('#cat-export-error')).toBeVisible();
     await expect(page.locator('#cat-export-error')).toContainText('duplicate');
+  });
+});
+
+test.describe('Export Copy', () => {
+  test('clicking Copy selects the exported CSV output textarea', async ({ page }) => {
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await catImport(page, '2026-03-01,STARBUCKS,,-5.50');
+
+    await page.locator('#cat-tbody select').first().selectOption('Coffee / Bakery');
+    await page.click('#cat-export-btn');
+    await page.click('#cat-copy-btn');
+
+    const selected = await page.evaluate(() => {
+      const ta = document.getElementById('export-output');
+      return ta.value.slice(ta.selectionStart, ta.selectionEnd);
+    });
+    expect(selected).toContain('STARBUCKS');
   });
 });

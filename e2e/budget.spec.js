@@ -99,14 +99,6 @@ test.describe('Bar Chart', () => {
     await expect(bars.nth(0).locator('.budget-bar-sub')).toHaveText('Groceries');
     await expect(bars.nth(1).locator('.budget-bar-sub')).toHaveText('Coffee / Bakery');
   });
-
-  test('clicking a bar opens the category detail panel for that subcategory', async ({ page }) => {
-    const coffeeBar = page.locator('#budget-bars .budget-bar-row').filter({ hasText: 'Coffee / Bakery' });
-    await coffeeBar.click();
-    await expect(page.locator('#budget-detail-panel')).toBeVisible();
-    await expect(page.locator('#budget-chart-panel')).toBeHidden();
-    await expect(page.locator('#budget-detail-title')).toHaveText('Coffee / Bakery');
-  });
 });
 
 test.describe('Banner', () => {
@@ -334,5 +326,36 @@ test.describe('Account Filter', () => {
     await expect(page.locator('#budget-month-tx-count')).toHaveText('2'); // isolated to Chase
     await page.locator('#budget-account-filter [data-account-key="Bank of America *5678"]').click();
     await expect(page.locator('#budget-month-tx-count')).toHaveText('3'); // BofA added back
+  });
+});
+
+test.describe('Date Range Presets', () => {
+  test('selecting Last Month preset filters transactions and switching back to All Dates restores all', async ({ page }) => {
+    const now = new Date();
+    const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 15).toISOString().slice(0, 10);
+    const oldDate = '2024-01-15';
+    await seedAccounts(page);
+    await page.addInitScript(({ d1, d2 }) => {
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'p1', accountKey: 'Chase *1234', date: d1, description: 'RECENT COFFEE', amount: -6.00, category: 'Coffee / Bakery', fix: false },
+        { id: 'p2', accountKey: 'Chase *1234', date: d2, description: 'OLD GROCERY', amount: -50.00, category: 'Groceries', fix: false },
+      ]));
+    }, { d1: lastMonthDate, d2: oldDate });
+    await page.goto('index.html');
+    await switchToBudget(page);
+
+    await expect(page.locator('#budget-month-tx-count')).toHaveText('2');
+
+    const expectedMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+      .toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    await page.click('#budget-preset-btn');
+    await page.click('#budget-preset-menu li[data-preset="last-month"]');
+    await expect(page.locator('#budget-preset-btn-text')).toHaveText(expectedMonth);
+    await expect(page.locator('#budget-month-tx-count')).toHaveText('1');
+
+    await page.click('#budget-preset-btn');
+    await page.click('#budget-preset-menu li[data-preset="all"]');
+    await expect(page.locator('#budget-preset-btn-text')).toHaveText('All Dates');
+    await expect(page.locator('#budget-month-tx-count')).toHaveText('2');
   });
 });

@@ -169,4 +169,22 @@ test.describe('Full Backup Export & Import', () => {
     await expect(page.locator('#settings-import-error')).toBeVisible();
     await expect(page.locator('#settings-import-error')).toContainText('accounts');
   });
+
+  test('importing an accounts-only JSON array restores accounts without wiping existing holdings', async ({ page }) => {
+    await seedHoldings(page, [
+      { id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VTI', securityName: '', shares: 100, costBasis: 21500 },
+    ]);
+    await page.goto('index.html');
+    await goToView(page, 'settings');
+
+    await page.fill('#settings-import-field', JSON.stringify([VANGUARD_ACCOUNT]));
+    await page.click('#settings-import-btn');
+
+    await expect(page.locator('#settings-import-success')).toContainText('Imported 1 account');
+    await expect(page.locator('#settings-tbody')).toContainText('Vanguard');
+
+    await goToView(page, 'upload');
+    await expect(page.locator('#upload-holdings-tbody tr.holding-row')).toHaveCount(1);
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('VTI');
+  });
 });

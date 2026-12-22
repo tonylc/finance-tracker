@@ -1010,6 +1010,71 @@ function runTests() {
     });
   });
 
+  // ══ §parseCSV ════════════════════════════════════════════════════════════
+  suite('parseCSV', () => {
+    test('parses standard comma-separated rows and strips blank lines', () => {
+      const rows = parseCSV('VTI,100,215.00\n\nBND,50,73.00\n');
+      assertEqual(rows, [['VTI', '100', '215.00'], ['BND', '50', '73.00']]);
+    });
+
+    test('preserves commas inside double-quoted fields', () => {
+      const rows = parseCSV('VTI,"Vanguard, Inc. Total Stock",100');
+      assertEqual(rows, [['VTI', 'Vanguard, Inc. Total Stock', '100']]);
+    });
+
+    test('handles CRLF line endings and UTF-8 BOM', () => {
+      const rows = parseCSV('\uFEFFVTI,100\r\nBND,50\r\n');
+      assertEqual(rows, [['VTI', '100'], ['BND', '50']]);
+    });
+
+    test('handles escaped double quotes inside quoted fields', () => {
+      const rows = parseCSV('VTI,"Fund ""Alpha"" ETF",10');
+      assertEqual(rows, [['VTI', 'Fund "Alpha" ETF', '10']]);
+    });
+  });
+
+  // ══ §exportAccountsJSON & importAccountsJSON ═════════════════════════════
+  suite('exportAccountsJSON', () => {
+    test('serializes accounts array to minified JSON that round-trips', () => {
+      const accounts = [{ id: '1', branch: 'Vanguard', name: 'Roth IRA', last4: '1234', inputCsvFormat: ['ticker', 'shares'] }];
+      const json = exportAccountsJSON(accounts);
+      assert(!json.includes('\n'), 'should be minified');
+      assertEqual(JSON.parse(json), accounts);
+    });
+  });
+
+  suite('importAccountsJSON', () => {
+    test('accepts valid JSON array of accounts', () => {
+      const json = JSON.stringify([{ id: '1', name: 'Vanguard', last4: '1234', inputCsvFormat: ['ticker', 'shares'] }]);
+      const res = importAccountsJSON(json);
+      assertEqual(res.ok, true);
+      assertEqual(res.accounts.length, 1);
+    });
+
+    test('rejects invalid JSON syntax', () => {
+      assertEqual(importAccountsJSON('{bad').ok, false);
+    });
+
+    test('rejects non-array JSON', () => {
+      assertEqual(importAccountsJSON('{"accounts":[]}').ok, false);
+    });
+
+    test('rejects account with missing name', () => {
+      const res = importAccountsJSON(JSON.stringify([{ last4: '1234', inputCsvFormat: ['ticker', 'shares'] }]));
+      assertEqual(res.ok, false);
+    });
+
+    test('rejects account with invalid last4', () => {
+      const res = importAccountsJSON(JSON.stringify([{ name: 'Vanguard', last4: '12', inputCsvFormat: ['ticker', 'shares'] }]));
+      assertEqual(res.ok, false);
+    });
+
+    test('rejects account with missing inputCsvFormat array', () => {
+      const res = importAccountsJSON(JSON.stringify([{ name: 'Vanguard', last4: '1234' }]));
+      assertEqual(res.ok, false);
+    });
+  });
+
   renderResults();
 }
 

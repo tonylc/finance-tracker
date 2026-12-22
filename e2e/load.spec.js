@@ -56,6 +56,18 @@ test.describe('Uncategorized Notice', () => {
     const notice = page.locator('#uncategorized-notice');
     await expect(notice).toBeHidden();
   });
+
+  test('given loaded transactions with uncategorized rows, uncategorized notice is visible', async ({ page }) => {
+    await page.evaluate(() => {
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'u1', accountKey: 'Chase *1234', date: '2026-03-01', description: 'STARBUCKS', amount: -5.50, category: '', fix: false },
+      ]));
+    });
+    await page.reload();
+    const notice = page.locator('#uncategorized-notice');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('1');
+  });
 });
 
 test.describe('Per-Account Export', () => {
@@ -65,26 +77,19 @@ test.describe('Per-Account Export', () => {
     await loadTransactions(page, LOAD_CSV.simple);
   });
 
-  test('given loaded transactions, export button shows CSV sorted date-ascending', async ({ page }) => {
+  test('given loaded transactions, export button shows CSV with header row sorted date-ascending', async ({ page }) => {
     const chipExportBtn = page.locator('#accounts-list .chip-export-btn').first();
     await chipExportBtn.click();
     await expect(page.locator('#load-export-card')).toBeVisible();
     const csv = await page.locator('#load-export-output').inputValue();
     const lines = csv.trim().split('\n');
+    expect(lines[0]).toBe('Date,Description,Amount,Category,Fix');
     // Header + 3 rows
     expect(lines.length).toBe(4);
     // First data row should be the earliest date (2024-03-01)
     expect(lines[1]).toContain('2024-03-01');
     // Last data row should be the latest date (2024-03-20)
     expect(lines[3]).toContain('2024-03-20');
-  });
-
-  test('export CSV contains correct header row', async ({ page }) => {
-    const chipExportBtn = page.locator('#accounts-list .chip-export-btn').first();
-    await chipExportBtn.click();
-    const csv = await page.locator('#load-export-output').inputValue();
-    const header = csv.split('\n')[0];
-    expect(header).toBe('Date,Description,Amount,Category,Fix');
   });
 });
 
@@ -133,6 +138,41 @@ test.describe('All-Transactions CSV Backup', () => {
     await expect(page.locator('#total-tx-count')).toHaveText('2');
     await expect(page.locator('#accounts-list')).toContainText('Chase *1234');
     await expect(page.locator('#accounts-list')).toContainText('BofA *5678');
+  });
+
+  test('clicking Export All CSV downloads a 6-column CSV containing all loaded transactions', async ({ page }) => {
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await loadTransactions(page, LOAD_CSV.simple);
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#load-export-all-btn'),
+    ]);
+    const content = await download.createReadStream().then(stream => new Promise((res, rej) => {
+      let data = '';
+      stream.on('data', c => { data += c; });
+      stream.on('end', () => res(data));
+      stream.on('error', rej);
+    }));
+
+    expect(content).toContain('Account,Date,Description,Amount,Category,Fix');
+    expect(content).toContain('Chase *1234');
+  });
+
+  test('uploading an invalid 6-column CSV displays an error in #load-all-status', async ({ page }) => {
+    await seedAccounts(page);
+    await page.goto('index.html');
+
+    await page.locator('#load-all-file-input').setInputFiles({
+      name: 'bad-all.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Account,Date,Description,Amount,Category,Fix\n,not-a-date,BAD,-10,InvalidCat,false\n'),
+    });
+    await page.click('#load-all-import-btn');
+
+    await expect(page.locator('#load-all-status')).toBeVisible();
+    await expect(page.locator('#load-all-status')).toContainText('Row');
   });
 });
 
