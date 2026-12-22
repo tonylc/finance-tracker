@@ -90,7 +90,7 @@ function runTests() {
     resolveTickerProfile, validateTickerProfile,
     exportTickerProfilesJSON, importTickerProfilesJSON,
     computePortfolioDiversity,
-    fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares,
+    fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares, parseHideBalancesFlag,
     parseCSV,
   } = lib;
 
@@ -786,6 +786,21 @@ function runTests() {
 
     test('returns em dash for null regardless of hideBalances', () => {
       assertEqual(fmtDisplayShares(null, true), '—');
+    });
+  });
+
+  // ══ §parseHideBalancesFlag ═══════════════════════════════════════════════
+  suite('parseHideBalancesFlag', () => {
+    test('returns true for string "true" and boolean true', () => {
+      assertEqual(parseHideBalancesFlag('true'), true);
+      assertEqual(parseHideBalancesFlag(true), true);
+    });
+
+    test('returns false for "false", null, undefined, or unexpected values', () => {
+      assertEqual(parseHideBalancesFlag('false'), false);
+      assertEqual(parseHideBalancesFlag(null), false);
+      assertEqual(parseHideBalancesFlag(undefined), false);
+      assertEqual(parseHideBalancesFlag('yes'), false);
     });
   });
 

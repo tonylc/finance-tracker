@@ -12,7 +12,7 @@ A lightweight, client-side investment portfolio tracker (single-file HTML/JS, no
 
 ### 2. Portfolio
 - **Summary Banner**: Display Total Value, Cost Basis, Unrealized Gain, and Return % across all current holdings using the latest saved prices.
-- **Privacy Mode**: Double-clicking the Total Value header toggles hiding absolute balances (dollar values and shares) across Upload, Portfolio, Diversity, and History while keeping percentages (Return % and portfolio weights) visible.
+- **Privacy Mode**: Double-clicking the Total Value header toggles hiding absolute balances (dollar values and shares) across Upload, Portfolio, Diversity, and History while keeping percentages (Return % and portfolio weights) visible; the toggle state persists across page reloads in `localStorage`.
 - **Positions Table**: Display aggregated positions grouped by branch → account with branch, account, and grand totals, plus alerts when holdings or prices are missing.
 - **Save Snapshot**: Persist a self-contained account-level networth snapshot to History.
 

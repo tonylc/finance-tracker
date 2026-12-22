@@ -142,4 +142,41 @@ test.describe('Privacy Mode', () => {
     await page.locator('#port-total-value-stat').dblclick();
     await expect(page.locator('#port-total-value')).toContainText('$28,550.00');
   });
+
+  test('privacy mode persists in localStorage across page reloads and can be toggled off', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await seedHoldings(
+      page,
+      [{ id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VTI', securityName: 'Vanguard Total Stock', shares: 100, costBasis: 21500 }],
+      { fetchedAt: '2026-05-21', prices: { VTI: 285.50 } },
+      [{ id: 'snap1', date: '2026-05-21', accounts: { 'Vanguard *1234': { value: 28550, costBasis: 21500 } }, totalValue: 28550, totalCostBasis: 21500 }]
+    );
+    await page.goto('index.html');
+    await goToView(page, 'portfolio');
+
+    // Toggle privacy mode ON
+    await page.locator('#port-total-value-stat').dblclick();
+    await expect(page.locator('#port-total-value')).toHaveText('••••••');
+
+    // Reload page — Upload (initial view), Portfolio, and History should remain hidden
+    await page.reload();
+    await expect(page.locator('#upload-holdings-tbody')).toContainText('••••••');
+    await expect(page.locator('#upload-holdings-tbody')).not.toContainText('$21,500.00');
+
+    await goToView(page, 'portfolio');
+    await expect(page.locator('#port-total-value')).toHaveText('••••••');
+    await expect(page.locator('#port-return-pct')).toContainText('+32.79%');
+
+    await goToView(page, 'history');
+    await expect(page.locator('#history-tbody')).not.toContainText('$28,550.00');
+
+    // Toggle privacy mode OFF and reload — values should stay visible
+    await goToView(page, 'portfolio');
+    await page.locator('#port-total-value-stat').dblclick();
+    await expect(page.locator('#port-total-value')).toContainText('$28,550.00');
+
+    await page.reload();
+    await goToView(page, 'portfolio');
+    await expect(page.locator('#port-total-value')).toContainText('$28,550.00');
+  });
 });

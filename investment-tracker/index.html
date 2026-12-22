@@ -1195,6 +1195,10 @@ function fmtDisplayShares(n, hideBalances) {
   return hideBalances ? '••••' : fmtShares(n);
 }
 
+function parseHideBalancesFlag(raw) {
+  return raw === 'true' || raw === true;
+}
+
 // ── Settings helpers ─────────────────────────────
 function isValidLast4(val) {
   return typeof val === 'string' && /^[a-zA-Z0-9]{4}$/.test(val);
@@ -1952,6 +1956,18 @@ function saveConfig() {
   localStorage.setItem('investmentTrackerConfig', JSON.stringify(state.userConfig));
 }
 
+function loadHideBalances() {
+  try {
+    state.hideBalances = parseHideBalancesFlag(localStorage.getItem('investmentTrackerHideBalances'));
+  } catch (_) {}
+}
+
+function saveHideBalances(flag) {
+  try {
+    localStorage.setItem('investmentTrackerHideBalances', flag ? 'true' : 'false');
+  } catch (_) {}
+}
+
 function migrateSnapshots(snapshots) {
   let dirty = false;
   const migrated = snapshots.map(s => {
@@ -2322,6 +2338,7 @@ function updatePortfolioBanner(value, costBasis, gain, pct) {
 
 document.getElementById('port-total-value-stat').addEventListener('dblclick', () => {
   state.hideBalances = !state.hideBalances;
+  saveHideBalances(state.hideBalances);
   renderPortfolioView();
 });
 
@@ -2598,6 +2615,7 @@ function renderDiversityView() {
 
 document.getElementById('div-total-value-stat').addEventListener('dblclick', () => {
   state.hideBalances = !state.hideBalances;
+  saveHideBalances(state.hideBalances);
   renderDiversityView();
 });
 
@@ -3148,6 +3166,7 @@ document.getElementById('settings-import-btn').addEventListener('click', () => {
 // ══════════════════════════════════════════════════
 loadConfig();
 loadData();
+loadHideBalances();
 renderUploadView();
 
 // ══════════════════════════════════════════════════
@@ -3162,7 +3181,7 @@ window.__investmentLib = {
   formatAccountKey, renameHoldingsAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON,
   DEFAULT_TICKER_PROFILES, SP500_SECTOR_BENCHMARK,
   resolveTickerProfile, validateTickerProfile, exportTickerProfilesJSON, importTickerProfilesJSON, computePortfolioDiversity,
-  fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares,
+  fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares, parseHideBalancesFlag,
 };
 </script>
 </body>
