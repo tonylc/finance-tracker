@@ -83,7 +83,7 @@ function runTests() {
     replaceHoldings, getTrackedTickers,
     computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
     aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary,
-    buildHistoryTree, migrateSnapshots,
+    buildHoldingsTree, buildHistoryTree, migrateSnapshots,
     formatAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON,
     exportBackupJSON, importBackupJSON,
     fmtCurrency, fmtPercent, fmtShares,
@@ -634,6 +634,78 @@ function runTests() {
       const accts = tree[0].branches[0].accounts;
       assertEqual(accts[0].key, 'Brokerage *1111');
       assertEqual(accts[1].key, 'Roth IRA *2222');
+    });
+  });
+
+  // ══ §buildHoldingsTree ═══════════════════════════════════════════════════
+  suite('buildHoldingsTree', () => {
+    const vanguardAcct  = { id: 'v1', name: 'Vanguard',  last4: '1234', inputCsvFormat: ['ticker', 'shares'] };
+    const robinhoodAcct = { id: 'r1', name: 'Robinhood', last4: '5678', inputCsvFormat: ['ticker', 'shares'] };
+    const brokAcct      = { id: 'r2', name: 'Brokerage', last4: '1111', branch: 'Robinhood', inputCsvFormat: ['ticker', 'shares'] };
+    const iraAcct       = { id: 'r3', name: 'Roth IRA',  last4: '2222', branch: 'Robinhood', inputCsvFormat: ['ticker', 'shares'] };
+
+    test('empty holdings returns empty array', () => {
+      assertEqual(buildHoldingsTree([], [vanguardAcct]), []);
+    });
+
+    test('groups holdings by branch and sorts branches alphabetically', () => {
+      const holdings = [
+        { id: '1', accountKey: 'Vanguard *1234',  ticker: 'VTI',  securityName: '', shares: 10, costBasis: 2000 },
+        { id: '2', accountKey: 'Robinhood *5678', ticker: 'AAPL', securityName: '', shares: 5,  costBasis: 1000 },
+      ];
+      const tree = buildHoldingsTree(holdings, [vanguardAcct, robinhoodAcct]);
+      assertEqual(tree.length, 2);
+      assertEqual(tree[0].name, 'Robinhood');
+      assertEqual(tree[1].name, 'Vanguard');
+    });
+
+    test('two accounts sharing a branch are grouped under one branch and sorted alphabetically by key', () => {
+      const holdings = [
+        { id: '1', accountKey: 'Roth IRA *2222',  ticker: 'VTI',  securityName: '', shares: 20, costBasis: 4000 },
+        { id: '2', accountKey: 'Brokerage *1111', ticker: 'AAPL', securityName: '', shares: 10, costBasis: 1500 },
+      ];
+      const tree = buildHoldingsTree(holdings, [brokAcct, iraAcct]);
+      assertEqual(tree.length, 1);
+      assertEqual(tree[0].name, 'Robinhood');
+      assertEqual(tree[0].totalCostBasis, 5500);
+      assertEqual(tree[0].accounts.length, 2);
+      assertEqual(tree[0].accounts[0].key, 'Brokerage *1111');
+      assertEqual(tree[0].accounts[0].totalCostBasis, 1500);
+      assertEqual(tree[0].accounts[1].key, 'Roth IRA *2222');
+      assertEqual(tree[0].accounts[1].totalCostBasis, 4000);
+    });
+
+    test('holdings within an account are sorted alphabetically by ticker', () => {
+      const holdings = [
+        { id: '1', accountKey: 'Vanguard *1234', ticker: 'VTI',  securityName: '', shares: 10, costBasis: 2000 },
+        { id: '2', accountKey: 'Vanguard *1234', ticker: 'BND',  securityName: '', shares: 20, costBasis: 1400 },
+        { id: '3', accountKey: 'Vanguard *1234', ticker: 'AAPL', securityName: '', shares: 5,  costBasis: 900 },
+      ];
+      const tree = buildHoldingsTree(holdings, [vanguardAcct]);
+      const tickers = tree[0].accounts[0].holdings.map(h => h.ticker);
+      assertEqual(tickers, ['AAPL', 'BND', 'VTI']);
+    });
+
+    test('duplicate tax lots for the same ticker in one account are aggregated before grouping', () => {
+      const holdings = [
+        { id: '1', accountKey: 'Vanguard *1234', ticker: 'VTI', securityName: 'Vanguard Total', shares: 100, costBasis: 21500 },
+        { id: '2', accountKey: 'Vanguard *1234', ticker: 'VTI', securityName: 'Vanguard Total', shares: 50,  costBasis: 11000 },
+      ];
+      const tree = buildHoldingsTree(holdings, [vanguardAcct]);
+      assertEqual(tree[0].accounts[0].holdings.length, 1);
+      assertEqual(tree[0].accounts[0].holdings[0].shares, 150);
+      assertEqual(tree[0].accounts[0].holdings[0].costBasis, 32500);
+      assertEqual(tree[0].totalCostBasis, 32500);
+    });
+
+    test('orphaned accountKey not in accounts falls back to branch prefix from accountKey', () => {
+      const holdings = [
+        { id: '1', accountKey: 'Fidelity *9999', ticker: 'FXAIX', securityName: '', shares: 10, costBasis: 1800 },
+      ];
+      const tree = buildHoldingsTree(holdings, [vanguardAcct]);
+      assertEqual(tree.length, 1);
+      assertEqual(tree[0].name, 'Fidelity');
+      assertEqual(tree[0].accounts[0].key, 'Fidelity *9999');
     });
   });
 

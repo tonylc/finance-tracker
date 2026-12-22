@@ -12,7 +12,7 @@ test.describe('Holdings Upload', () => {
     await page.click('#upload-import-btn');
 
     await expect(page.locator('#upload-success')).toBeVisible();
-    await expect(page.locator('#upload-holdings-tbody tr')).toHaveCount(2);
+    await expect(page.locator('#upload-holdings-tbody tr.holding-row')).toHaveCount(2);
     await expect(page.locator('#upload-holdings-tbody')).toContainText('VTI');
     await expect(page.locator('#upload-holdings-tbody')).toContainText('BND');
   });
@@ -47,14 +47,14 @@ test.describe('Holdings Upload', () => {
     await page.selectOption('#upload-acct-select', VANGUARD_ACCOUNT.id);
     await page.fill('#upload-csv', VANGUARD_CSV);
     await page.click('#upload-import-btn');
-    await expect(page.locator('#upload-holdings-tbody tr')).toHaveCount(2);
+    await expect(page.locator('#upload-holdings-tbody tr.holding-row')).toHaveCount(2);
 
     // Second import — only one holding
     await page.fill('#upload-csv', 'VTI,Vanguard Total Stock Market ETF,200,220.00');
     await page.click('#upload-import-btn');
 
     // Should now have 1 row (replaced)
-    await expect(page.locator('#upload-holdings-tbody tr')).toHaveCount(1);
+    await expect(page.locator('#upload-holdings-tbody tr.holding-row')).toHaveCount(1);
     await expect(page.locator('#upload-holdings-tbody')).toContainText('200');
   });
 
@@ -67,7 +67,7 @@ test.describe('Holdings Upload', () => {
     await page.goto('index.html');
     await goToView(page, 'upload');
 
-    await expect(page.locator('#upload-holdings-tbody tr')).toHaveCount(1);
+    await expect(page.locator('#upload-holdings-tbody tr.holding-row')).toHaveCount(1);
     await expect(page.locator('#upload-holdings-tbody')).toContainText('150');
   });
 
@@ -112,13 +112,58 @@ test.describe('Holdings Upload', () => {
 
     await expect(page.locator('#upload-success')).toContainText('Vanguard — Roth IRA *4321');
     await expect(page.locator('.account-chip')).toContainText('Vanguard — Roth IRA *4321');
-    await expect(page.locator('#upload-holdings-tbody tr').first().locator('td').first())
-      .toHaveText('Vanguard — Roth IRA *4321');
+    await expect(page.locator('#upload-holdings-tbody tr.branch-row td').first()).toHaveText('Vanguard');
+    await expect(page.locator('#upload-holdings-tbody tr.acct-row td').first()).toHaveText('Roth IRA *4321');
 
     let confirmMsg = '';
     page.on('dialog', d => { confirmMsg = d.message(); d.accept(); });
     await page.locator('.account-chip', { hasText: 'Vanguard — Roth IRA *4321' }).locator('button').click();
     expect(confirmMsg).toContain('Vanguard — Roth IRA *4321');
     await expect(page.locator('#upload-empty')).toBeVisible();
+  });
+
+  test('Current Holdings groups by branch and sorts branches, accounts, tickers, and chips alphabetically', async ({ page }) => {
+    const rhRoth = {
+      id: 'rh-roth',
+      branch: 'Robinhood',
+      name: 'Roth IRA',
+      last4: '2222',
+      inputCsvFormat: ['ticker', 'security_name', 'shares', 'cost_basis_per_share'],
+    };
+    const rhBrok = {
+      id: 'rh-brok',
+      branch: 'Robinhood',
+      name: 'Brokerage',
+      last4: '1111',
+      inputCsvFormat: ['ticker', 'security_name', 'shares', 'cost_basis_per_share'],
+    };
+    await seedAccounts(page, [VANGUARD_ACCOUNT, rhRoth, rhBrok]);
+    await seedHoldings(page, [
+      { id: 'h1', accountKey: 'Vanguard *1234',  ticker: 'VTI',  securityName: '', shares: 100, costBasis: 21500 },
+      { id: 'h2', accountKey: 'Vanguard *1234',  ticker: 'BND',  securityName: '', shares: 50,  costBasis: 3650 },
+      { id: 'h3', accountKey: 'Roth IRA *2222',  ticker: 'QQQ',  securityName: '', shares: 10,  costBasis: 4000 },
+      { id: 'h4', accountKey: 'Brokerage *1111', ticker: 'MSFT', securityName: '', shares: 5,   costBasis: 1500 },
+      { id: 'h5', accountKey: 'Brokerage *1111', ticker: 'AAPL', securityName: '', shares: 10,  costBasis: 1800 },
+    ]);
+    await page.goto('index.html');
+    await goToView(page, 'upload');
+
+    // Branches sorted alphabetically: Robinhood, Vanguard
+    const branchTexts = await page.locator('#upload-holdings-tbody tr.branch-row td:first-child').allTextContents();
+    expect(branchTexts).toEqual(['Robinhood', 'Vanguard']);
+
+    // Accounts sorted alphabetically within each branch
+    const acctTexts = await page.locator('#upload-holdings-tbody tr.acct-row td:first-child').allTextContents();
+    expect(acctTexts).toEqual(['Brokerage *1111', 'Roth IRA *2222', 'Vanguard *1234']);
+
+    // Holding tickers sorted alphabetically within each account
+    const tickerTexts = await page.locator('#upload-holdings-tbody tr.holding-row td:nth-child(2)').allTextContents();
+    expect(tickerTexts).toEqual(['AAPL', 'MSFT', 'QQQ', 'BND', 'VTI']);
+
+    // Account chips also sorted in matching branch → account order
+    const chipTexts = await page.locator('#upload-accounts-chips .account-chip').allTextContents();
+    expect(chipTexts[0]).toContain('Robinhood — Brokerage *1111');
+    expect(chipTexts[1]).toContain('Robinhood — Roth IRA *2222');
+    expect(chipTexts[2]).toContain('Vanguard *1234');
   });
 });

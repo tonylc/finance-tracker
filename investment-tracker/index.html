@@ -337,7 +337,7 @@
       <div id="upload-empty" class="empty-state">No holdings loaded yet. Upload a CSV to get started.</div>
       <div id="upload-accounts-chips" class="accounts-list" style="display:none;"></div>
       <div id="upload-table-wrap" style="display:none;overflow-x:auto;">
-        <table>
+        <table class="portfolio-table">
           <thead>
             <tr>
               <th>Account</th>
@@ -777,6 +777,35 @@ function computeBranchSummary(accountTotals, accounts) {
   return result;
 }
 
+function buildHoldingsTree(holdings, accounts) {
+  const aggregated = aggregateHoldingsByTicker(holdings);
+  const branchMap = {};
+  for (const h of aggregated) {
+    const branch = getBranchFromAccountKey(h.accountKey, accounts);
+    if (!branchMap[branch]) branchMap[branch] = { totalCostBasis: 0, accounts: {} };
+    branchMap[branch].totalCostBasis = +(branchMap[branch].totalCostBasis + h.costBasis).toFixed(4);
+    if (!branchMap[branch].accounts[h.accountKey]) {
+      branchMap[branch].accounts[h.accountKey] = { key: h.accountKey, totalCostBasis: 0, holdings: [] };
+    }
+    const acct = branchMap[branch].accounts[h.accountKey];
+    acct.totalCostBasis = +(acct.totalCostBasis + h.costBasis).toFixed(4);
+    acct.holdings.push(h);
+  }
+  return Object.entries(branchMap)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, data]) => ({
+      name,
+      totalCostBasis: data.totalCostBasis,
+      accounts: Object.values(data.accounts)
+        .sort((a, b) => a.key.localeCompare(b.key))
+        .map(acct => ({
+          key: acct.key,
+          totalCostBasis: acct.totalCostBasis,
+          holdings: acct.holdings.sort((a, b) => a.ticker.localeCompare(b.ticker)),
+        })),
+    }));
+}
+
 function buildHistoryTree(snapshots, accounts) {
   const sorted = [...snapshots].sort((a, b) => b.date.localeCompare(a.date));
   return sorted.map(s => {
@@ -1165,32 +1194,50 @@ function renderHoldingsTable() {
   tableWrap.style.display = '';
   chipsEl.style.display = '';
 
-  // Aggregate tax lots before display (same logic as Portfolio view)
-  const aggregated = aggregateHoldingsByTicker(holdings);
-  countEl.textContent = `${aggregated.length} position${aggregated.length !== 1 ? 's' : ''}`;
-
-  // Account chips with per-account clear button (raw count for context)
+  // Group by branch → account and sort alphabetically at every level
   const accounts = state.userConfig.accounts;
+  const tree = buildHoldingsTree(holdings, accounts);
+  const posCount = tree.reduce((sum, b) => sum + b.accounts.reduce((s, a) => s + a.holdings.length, 0), 0);
+  countEl.textContent = `${posCount} position${posCount !== 1 ? 's' : ''}`;
+
+  // Account chips with per-account clear button (sorted in matching branch → account order)
   const byAccount = {};
   holdings.forEach(h => { byAccount[h.accountKey] = (byAccount[h.accountKey] || 0) + 1; });
-  chipsEl.innerHTML = Object.entries(byAccount).map(([key, n]) => {
+  const orderedAccountKeys = tree.flatMap(b => b.accounts.map(a => a.key));
+  chipsEl.innerHTML = orderedAccountKeys.map(key => {
+    const n = byAccount[key] || 0;
     const label = formatAccountDisplayName(key, accounts);
     return `<div class="account-chip">${label}<span>${n}</span><button onclick="clearAccountHoldings('${key.replace(/'/g, "\\'")}')" title="Clear ${label}" style="background:none;border:none;color:#3949ab;cursor:pointer;font-size:13px;line-height:1;padding:0 0 0 4px;">×</button></div>`;
   }).join('');
 
-  // Table rows (aggregated)
-  const tbody = document.getElementById('upload-holdings-tbody');
-  tbody.innerHTML = aggregated.map(h => {
-    const cps = h.shares > 0 && h.costBasis > 0 ? fmtCurrency(h.costBasis / h.shares) : '—';
-    return `<tr>
-      <td>${formatAccountDisplayName(h.accountKey, accounts)}</td>
-      <td><strong>${h.ticker}</strong></td>
-      <td style="color:#555;">${h.securityName || '—'}</td>
-      <td class="td-num">${fmtShares(h.shares)}</td>
-      <td class="td-num">${fmtCurrency(h.costBasis || null)}</td>
-      <td class="td-num">${cps}</td>
+  // Table rows (grouped by branch → account, sorted alphabetically)
+  let html = '';
+  for (const branch of tree) {
+    html += `<tr class="branch-row">
+      <td colspan="4">${branch.name}</td>
+      <td class="td-num">${fmtCurrency(branch.totalCostBasis || null)}</td>
+      <td></td>
     </tr>`;
-  }).join('');
+    for (const acct of branch.accounts) {
+      html += `<tr class="acct-row">
+        <td colspan="4" style="padding-left:20px;">${acct.key}</td>
+        <td class="td-num">${fmtCurrency(acct.totalCostBasis || null)}</td>
+        <td></td>
+      </tr>`;
+      html += acct.holdings.map(h => {
+        const cps = h.shares > 0 && h.costBasis > 0 ? fmtCurrency(h.costBasis / h.shares) : '—';
+        return `<tr class="holding-row">
+          <td></td>
+          <td style="padding-left:32px;"><strong>${h.ticker}</strong></td>
+          <td style="color:#555;">${h.securityName || '—'}</td>
+          <td class="td-num">${fmtShares(h.shares)}</td>
+          <td class="td-num">${fmtCurrency(h.costBasis || null)}</td>
+          <td class="td-num">${cps}</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+  document.getElementById('upload-holdings-tbody').innerHTML = html;
 }
 
 
@@ -1777,7 +1824,7 @@ window.__investmentLib = {
   buildHoldingsHeaderMap, validateHoldingsImport, parseHolding,
   replaceHoldings, getTrackedTickers,
   computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
-  aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary, buildHistoryTree, migrateSnapshots,
+  aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary, buildHoldingsTree, buildHistoryTree, migrateSnapshots,
   formatAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON,
   fmtCurrency, fmtPercent, fmtShares,
 };
