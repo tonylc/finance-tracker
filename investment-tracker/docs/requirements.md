@@ -25,5 +25,5 @@ A lightweight, client-side investment portfolio tracker (single-file HTML/JS, no
 - **Snapshots Table**: Display self-contained historical snapshots organized by date (newest-first) → branch → account (alphabetical), preserving past balances regardless of subsequent portfolio updates, with per-snapshot delete.
 
 ### 5. Settings
-- **Account Profiles**: Add, edit, and delete broker account profiles with optional branch, account name, 4-character alphanumeric `last4`, and JSON column mapping.
+- **Account Profiles**: Add, edit, and delete broker account profiles with optional branch, account name, 4-character alphanumeric `last4`, JSON column mapping, and automatic `accountKey` cascade across stored holdings when an account's name or `last4` is edited.
 - **Backup Export & Import**: Export and restore full JSON backups (`accounts`, `holdings`, `currentPrices`, `networthSnapshots`) or accounts-only JSON.

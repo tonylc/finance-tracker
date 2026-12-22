@@ -84,7 +84,7 @@ function runTests() {
     computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
     aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary,
     buildHoldingsTree, buildHistoryTree, migrateSnapshots,
-    formatAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON,
+    formatAccountKey, renameHoldingsAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON,
     exportBackupJSON, importBackupJSON,
     fmtCurrency, fmtPercent, fmtShares,
     parseCSV,
@@ -371,6 +371,33 @@ function runTests() {
   suite('formatAccountKey', () => {
     test('formats as "Name *last4"', () => {
       assertEqual(formatAccountKey('Vanguard', '1234'), 'Vanguard *1234');
+    });
+  });
+
+  // ══ §renameHoldingsAccountKey ═══════════════════════════════════════════
+  suite('renameHoldingsAccountKey', () => {
+    test('updates accountKey on matching holdings and leaves other accounts untouched', () => {
+      const holdings = [
+        { id: '1', accountKey: 'Vanguard *1234',  ticker: 'VTI',  shares: 10, costBasis: 2000 },
+        { id: '2', accountKey: 'Robinhood *5678', ticker: 'AAPL', shares: 5,  costBasis: 1000 },
+      ];
+      const result = renameHoldingsAccountKey(holdings, 'Vanguard *1234', 'Roth IRA *4321');
+      assertEqual(result[0].accountKey, 'Roth IRA *4321');
+      assertEqual(result[1].accountKey, 'Robinhood *5678');
+    });
+
+    test('returns copies without modifying keys when oldKey equals newKey', () => {
+      const holdings = [{ id: '1', accountKey: 'Vanguard *1234', ticker: 'VTI', shares: 10, costBasis: 2000 }];
+      const result = renameHoldingsAccountKey(holdings, 'Vanguard *1234', 'Vanguard *1234');
+      assertEqual(result, holdings);
+      assert(result !== holdings, 'should return a new array');
+      assert(result[0] !== holdings[0], 'should clone holding objects');
+    });
+
+    test('does not mutate input holdings array or objects', () => {
+      const holdings = [{ id: '1', accountKey: 'Vanguard *1234', ticker: 'VTI', shares: 10, costBasis: 2000 }];
+      renameHoldingsAccountKey(holdings, 'Vanguard *1234', 'Brokerage *1234');
+      assertEqual(holdings[0].accountKey, 'Vanguard *1234');
     });
   });
 

@@ -89,6 +89,32 @@ test.describe('Settings', () => {
     await expect(page.locator('#settings-tbody')).toContainText('Robinhood');
     await expect(page.locator('#settings-tbody')).toContainText('Brokerage');
   });
+
+  test('editing an account branch, name, and last4 updates Current Holdings and persists across reload', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT]);
+    await seedHoldings(page, [
+      { id: 'h1', accountKey: 'Vanguard *1234', ticker: 'VTI', securityName: 'Vanguard Total Stock', shares: 100, costBasis: 21500 },
+    ]);
+    await page.goto('index.html');
+    await goToView(page, 'settings');
+
+    await page.click('button:has-text("Edit")');
+    await page.fill('#sf-branch', 'Fidelity');
+    await page.fill('#sf-name', 'Roth IRA');
+    await page.fill('#sf-last4', '9876');
+    await page.click('#sf-save-btn');
+
+    await goToView(page, 'upload');
+    await expect(page.locator('#upload-holdings-tbody tr.branch-row td:first-child')).toHaveText('Fidelity');
+    await expect(page.locator('#upload-holdings-tbody tr.acct-row td:first-child')).toHaveText('Roth IRA *9876');
+    await expect(page.locator('#upload-accounts-chips .account-chip')).toContainText('Fidelity — Roth IRA *9876');
+
+    // Verify persistence across reload
+    await page.reload();
+    await goToView(page, 'upload');
+    await expect(page.locator('#upload-holdings-tbody tr.branch-row td:first-child')).toHaveText('Fidelity');
+    await expect(page.locator('#upload-holdings-tbody tr.acct-row td:first-child')).toHaveText('Roth IRA *9876');
+  });
 });
 
 test.describe('Full Backup Export & Import', () => {

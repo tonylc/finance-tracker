@@ -832,6 +832,14 @@ function buildHistoryTree(snapshots, accounts) {
 // ── Formatting ───────────────────────────────────
 function formatAccountKey(name, last4) { return `${name} *${last4}`; }
 
+function renameHoldingsAccountKey(holdings, oldKey, newKey) {
+  const list = holdings || [];
+  if (!oldKey || !newKey || oldKey === newKey) {
+    return list.map(h => ({ ...h }));
+  }
+  return list.map(h => (h.accountKey === oldKey ? { ...h, accountKey: newKey } : { ...h }));
+}
+
 function formatAccountLabel(account) {
   const key = formatAccountKey(account.name, account.last4);
   const branch = typeof account.branch === 'string' ? account.branch.trim() : '';
@@ -1749,7 +1757,18 @@ document.getElementById('sf-save-btn').addEventListener('click', () => {
 
   if (editingAccountId) {
     const acct = state.userConfig.accounts.find(a => a.id === editingAccountId);
-    if (acct) { acct.branch = branch; acct.name = name; acct.last4 = last4; acct.inputCsvFormat = fmt; }
+    if (acct) {
+      const oldKey = formatAccountKey(acct.name, acct.last4);
+      const newKey = formatAccountKey(name, last4);
+      acct.branch = branch;
+      acct.name = name;
+      acct.last4 = last4;
+      acct.inputCsvFormat = fmt;
+      if (oldKey !== newKey) {
+        state.holdings = renameHoldingsAccountKey(state.holdings, oldKey, newKey);
+        saveData();
+      }
+    }
   } else {
     state.userConfig.accounts.push({ id: crypto.randomUUID(), branch, name, last4, inputCsvFormat: fmt });
   }
@@ -1825,7 +1844,7 @@ window.__investmentLib = {
   replaceHoldings, getTrackedTickers,
   computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
   aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary, buildHoldingsTree, buildHistoryTree, migrateSnapshots,
-  formatAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON,
+  formatAccountKey, renameHoldingsAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON,
   fmtCurrency, fmtPercent, fmtShares,
 };
 </script>
