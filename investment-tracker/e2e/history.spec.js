@@ -53,4 +53,35 @@ test.describe('History Branch Totals', () => {
     await expect(page.locator('.history-branch-row')).toContainText('8,200');
     await expect(page.locator('.history-account-row')).toHaveCount(2);
   });
+
+  test('clicking a snapshot date header toggles its branch and account sub-rows', async ({ page }) => {
+    await seedAccounts(page, [VANGUARD_ACCOUNT, ROBINHOOD_ACCOUNT]);
+    await seedHoldings(page, [], null, [
+      {
+        id: 'snap1',
+        date: '2026-05-21',
+        accounts: {
+          'Vanguard *1234':  { value: 28550, costBasis: 21500 },
+          'Robinhood *5678': { value: 5200,  costBasis: 4100  },
+        },
+        totalValue: 33750,
+        totalCostBasis: 25600,
+      },
+    ]);
+    await page.goto('index.html');
+    await goToView(page, 'history');
+
+    await expect(page.locator('.history-branch-row')).toHaveCount(2);
+    await expect(page.locator('.history-account-row')).toHaveCount(2);
+
+    // Click date header to collapse
+    await page.locator('.history-date-header-row').first().click();
+    await expect(page.locator('.history-branch-row')).toHaveCount(0);
+    await expect(page.locator('.history-account-row')).toHaveCount(0);
+
+    // Click date header again to expand
+    await page.locator('.history-date-header-row').first().click();
+    await expect(page.locator('.history-branch-row')).toHaveCount(2);
+    await expect(page.locator('.history-account-row')).toHaveCount(2);
+  });
 });

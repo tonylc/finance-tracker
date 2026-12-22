@@ -12,6 +12,7 @@ A lightweight, client-side investment portfolio tracker (single-file HTML/JS, no
 
 ### 2. Portfolio
 - **Summary Banner**: Display Total Value, Cost Basis, Unrealized Gain, and Return % across all current holdings using the latest saved prices.
+- **Privacy Mode**: Double-clicking the Total Value header toggles hiding absolute balances (dollar values and shares) across Upload, Portfolio, and History while keeping Return % visible.
 - **Positions Table**: Display aggregated positions grouped by branch → account with branch, account, and grand totals, plus alerts when holdings or prices are missing.
 - **Save Snapshot**: Persist a self-contained account-level networth snapshot to History.
 
@@ -22,7 +23,7 @@ A lightweight, client-side investment portfolio tracker (single-file HTML/JS, no
 
 ### 4. History
 - **Networth Sparkline**: Plot total portfolio value across saved snapshots chronologically.
-- **Snapshots Table**: Display self-contained historical snapshots organized by date (newest-first) → branch → account (alphabetical), preserving past balances regardless of subsequent portfolio updates, with per-snapshot delete.
+- **Snapshots Table**: Display self-contained historical snapshots organized by date (newest-first) → branch → account (alphabetical), with collapsible branch/account details under each date header, preserving past balances regardless of subsequent portfolio updates, with per-snapshot delete.
 
 ### 5. Settings
 - **Account Profiles**: Add, edit, and delete broker account profiles with optional branch, account name, 4-character alphanumeric `last4`, JSON column mapping, and automatic `accountKey` cascade across stored holdings when an account's name or `last4` is edited.

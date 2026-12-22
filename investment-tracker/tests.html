@@ -83,10 +83,10 @@ function runTests() {
     replaceHoldings, getTrackedTickers,
     computePortfolioValue, computeAccountTotals, computeNetworth, buildNetworthSnapshot,
     aggregateHoldingsByTicker, getBranchFromAccountKey, computeBranchSummary,
-    buildHoldingsTree, buildHistoryTree, migrateSnapshots,
+    buildHoldingsTree, buildHistoryTree, toggleSnapshotCollapsed, migrateSnapshots,
     formatAccountKey, renameHoldingsAccountKey, formatAccountLabel, formatAccountDisplayName, isValidLast4, exportAccountsJSON, importAccountsJSON,
     exportBackupJSON, importBackupJSON,
-    fmtCurrency, fmtPercent, fmtShares,
+    fmtCurrency, fmtDisplayCurrency, fmtPercent, fmtShares, fmtDisplayShares,
     parseCSV,
   } = lib;
 
@@ -733,6 +733,55 @@ function runTests() {
       assertEqual(tree.length, 1);
       assertEqual(tree[0].name, 'Fidelity');
       assertEqual(tree[0].accounts[0].key, 'Fidelity *9999');
+    });
+  });
+
+  // ══ §toggleSnapshotCollapsed ═════════════════════════════════════════════
+  suite('toggleSnapshotCollapsed', () => {
+    test('adds snapId when not currently collapsed and does not mutate input Set', () => {
+      const initial = new Set();
+      const next = toggleSnapshotCollapsed(initial, 'snap1');
+      assert(next.has('snap1'), 'snap1 should be collapsed');
+      assert(!initial.has('snap1'), 'input Set should not be mutated');
+    });
+
+    test('removes snapId when already collapsed', () => {
+      const initial = new Set(['snap1', 'snap2']);
+      const next = toggleSnapshotCollapsed(initial, 'snap1');
+      assert(!next.has('snap1'), 'snap1 should be expanded');
+      assert(next.has('snap2'), 'snap2 should remain collapsed');
+    });
+  });
+
+  // ══ §fmtDisplayCurrency & fmtDisplayShares ═══════════════════════════════
+  suite('fmtDisplayCurrency', () => {
+    test('returns formatted currency when hideBalances is false', () => {
+      assertEqual(fmtDisplayCurrency(1234.56, false), '$1,234.56');
+      assertEqual(fmtDisplayCurrency(-500, false), '-$500.00');
+    });
+
+    test('returns masked placeholder when hideBalances is true', () => {
+      assertEqual(fmtDisplayCurrency(1234.56, true), '••••••');
+      assertEqual(fmtDisplayCurrency(-500, true), '••••••');
+    });
+
+    test('returns em dash for null regardless of hideBalances', () => {
+      assertEqual(fmtDisplayCurrency(null, false), '—');
+      assertEqual(fmtDisplayCurrency(null, true), '—');
+    });
+  });
+
+  suite('fmtDisplayShares', () => {
+    test('returns formatted shares when hideBalances is false', () => {
+      assertEqual(fmtDisplayShares(100, false), '100');
+    });
+
+    test('returns masked placeholder when hideBalances is true', () => {
+      assertEqual(fmtDisplayShares(100, true), '••••');
+    });
+
+    test('returns em dash for null regardless of hideBalances', () => {
+      assertEqual(fmtDisplayShares(null, true), '—');
     });
   });
 
