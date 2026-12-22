@@ -1330,7 +1330,7 @@ function partitionCompanyExposures(exposures, topLimit = 10) {
   const list = Array.isArray(exposures) ? exposures : [];
   return {
     visible: list.slice(0, topLimit),
-    hidden: list.slice(topLimit),
+    hidden: list.slice(topLimit).filter(c => c && c.directValue > 0),
   };
 }
 

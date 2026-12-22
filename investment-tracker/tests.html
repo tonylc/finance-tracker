@@ -1601,7 +1601,7 @@ function runTests() {
 
   // ══ §partitionCompanyExposures ═══════════════════════════════════════════
   suite('partitionCompanyExposures', () => {
-    const makeItems = n => Array.from({ length: n }, (_, i) => ({ company: `CO${i + 1}`, totalValue: (n - i) * 100 }));
+    const makeItems = n => Array.from({ length: n }, (_, i) => ({ company: `CO${i + 1}`, directValue: (n - i) * 100, totalValue: (n - i) * 100 }));
 
     test('when exposures exceed limit, returns first 10 in visible and the rest in hidden', () => {
       const items = makeItems(14);
@@ -1619,6 +1619,19 @@ function runTests() {
       const { visible, hidden } = partitionCompanyExposures(items, 10);
       assertEqual(visible.length, 10);
       assertEqual(hidden.length, 0);
+    });
+
+    test('excludes fund-only exposures (directValue === 0) from hidden drawer', () => {
+      const items = [
+        ...Array.from({ length: 10 }, (_, i) => ({ company: `TOP${i + 1}`, directValue: 100, totalValue: 1000 - i * 10 })),
+        { company: 'DIRECT1', directValue: 50, fundValue: 0,  totalValue: 50 },
+        { company: 'FUND1',   directValue: 0,  fundValue: 40, totalValue: 40 },
+        { company: 'DIRECT2', directValue: 30, fundValue: 10, totalValue: 40 },
+        { company: 'FUND2',   directValue: 0,  fundValue: 20, totalValue: 20 },
+      ];
+      const { visible, hidden } = partitionCompanyExposures(items, 10);
+      assertEqual(visible.length, 10);
+      assertEqual(hidden.map(c => c.company), ['DIRECT1', 'DIRECT2']);
     });
 
     test('handles empty or null input without mutating input array', () => {
