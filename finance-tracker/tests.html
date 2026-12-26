@@ -88,7 +88,7 @@ function runTests() {
     validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList, sortByDateDesc, sortByDateAsc, filterBySearch,
     exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4, ALL_SUBS, VALID_CATS,
     normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
-    isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildTransactionsSheetRows, validateBackupSafety,
+    isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildDriveQuery, extractGoogleApiError, validateBackupSafety,
   } = lib;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -1645,27 +1645,33 @@ function runTests() {
     });
   });
 
-  // ── buildTransactionsSheetRows ───────────────────────────────────────────
-  suite('buildTransactionsSheetRows', () => {
-    test('outputs header row and sorts transactions by accountKey then date ascending with parent category', () => {
-      const txs = [
-        { accountKey: 'Chase *1234', date: '2026-02-15', description: 'Coffee', amount: -4.5, category: 'Coffee / Bakery', fix: false },
-        { accountKey: 'Amex *9999', date: '2026-02-20', description: 'Dinner', amount: -50, category: 'Restaurants', fix: true },
-        { accountKey: 'Chase *1234', date: '2026-02-01', description: 'Groceries', amount: -30, category: 'Groceries', fix: false },
-      ];
-      const rows = buildTransactionsSheetRows(txs);
-      assertEqual(rows[0], ['Account', 'Date', 'Description', 'Amount', 'Category', 'Parent Category', 'Fix']);
-      assertEqual(rows[1], ['Amex *9999', '2026-02-20', 'Dinner', -50, 'Restaurants', 'Food', 'Yes']);
-      assertEqual(rows[2], ['Chase *1234', '2026-02-01', 'Groceries', -30, 'Groceries', 'Food', '']);
-      assertEqual(rows[3], ['Chase *1234', '2026-02-15', 'Coffee', -4.5, 'Coffee / Bakery', 'Food', '']);
+  // ── buildDriveQuery ──────────────────────────────────────────────────────
+  suite('buildDriveQuery', () => {
+    test('builds Drive v3 query with escaped filename, optional mimeType, and optional parentId', () => {
+      assertEqual(
+        buildDriveQuery("Tony's Backup.json", { mimeType: 'application/json', parentId: 'folder-1' }),
+        "name = 'Tony\\'s Backup.json' and trashed = false and mimeType = 'application/json' and 'folder-1' in parents"
+      );
     });
 
-    test('given empty array or uncategorized transaction, handles gracefully without throwing', () => {
-      assertEqual(buildTransactionsSheetRows([]), [['Account', 'Date', 'Description', 'Amount', 'Category', 'Parent Category', 'Fix']]);
-      const rows = buildTransactionsSheetRows([
-        { accountKey: 'Chase *1234', date: '2026-02-10', description: 'Unknown', amount: -10, category: '', fix: false },
-      ]);
-      assertEqual(rows[1], ['Chase *1234', '2026-02-10', 'Unknown', -10, '', '', '']);
+    test('omits optional filters when not provided', () => {
+      assertEqual(
+        buildDriveQuery('finance-tracker-backup.json'),
+        "name = 'finance-tracker-backup.json' and trashed = false"
+      );
+    });
+  });
+
+  // ── extractGoogleApiError ────────────────────────────────────────────────
+  suite('extractGoogleApiError', () => {
+    test('extracts error.message from Google API JSON error payload', () => {
+      const payload = JSON.stringify({ error: { code: 403, message: 'Google Drive API has not been used in project.' } });
+      assertEqual(extractGoogleApiError(payload, 'Fallback error'), 'Google Drive API has not been used in project.');
+    });
+
+    test('falls back when response is not valid JSON or lacks error.message', () => {
+      assertEqual(extractGoogleApiError('plain text error', 'Fallback error'), 'Fallback error');
+      assertEqual(extractGoogleApiError('{}', 'Fallback error'), 'Fallback error');
     });
   });
 

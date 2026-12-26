@@ -396,7 +396,7 @@ test.describe('Payee Auto-Categorize Rules', () => {
   });
 });
 
-test.describe('Google Drive Sync & Sheets Export', () => {
+test.describe('Google Drive Sync', () => {
   const MOCK_CLIENT_ID = '1234567890-testclient.apps.googleusercontent.com';
 
   async function mockGoogleAuth(page) {
@@ -414,16 +414,32 @@ test.describe('Google Drive Sync & Sheets Export', () => {
     });
   }
 
-  test('connects to Google Drive, saves backup, restores backup in fresh state, and exports to Google Sheet', async ({ page }) => {
+  test('connects to Google Drive, creates apps/finance-tracker folders, saves backup, and restores backup in fresh state', async ({ page }) => {
     await mockGoogleAuth(page);
 
     let savedBackupBody = '';
-    let sheetValuesWritten = null;
+    const createdFolders = [];
+    const existingFolders = {};
 
     await page.route('https://www.googleapis.com/**', async route => {
       const url = route.request().url();
       const method = route.request().method();
 
+      // Create folder in Drive
+      if (url.includes('/drive/v3/files') && !url.includes('/upload/') && method === 'POST') {
+        const body = JSON.parse(route.request().postData() || '{}');
+        if (body.mimeType === 'application/vnd.google-apps.folder') {
+          const id = `folder-${body.name}`;
+          const parent = Array.isArray(body.parents) ? body.parents[0] : '';
+          createdFolders.push({ name: body.name, parent });
+          existingFolders[body.name] = { id, name: body.name, trashed: false, modifiedTime: '2026-03-01T12:00:00Z' };
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ id, name: body.name }),
+          });
+        }
+      }
       // Upload new backup file
       if (url.includes('/upload/drive/v3/files') && method === 'POST') {
         savedBackupBody = route.request().postData() || '';
@@ -439,32 +455,17 @@ test.describe('Google Drive Sync & Sheets Export', () => {
         const jsonPart = parts[2].split('\r\n--')[0];
         return route.fulfill({ status: 200, contentType: 'application/json', body: jsonPart });
       }
-      // List files in Drive
+      // List files/folders in Drive
       if (url.includes('/drive/v3/files') && method === 'GET') {
+        const decoded = decodeURIComponent(url);
+        if (decoded.includes("application/vnd.google-apps.folder")) {
+          const files = Object.values(existingFolders);
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ files }) });
+        }
         const files = savedBackupBody
           ? [{ id: 'drive-file-1', name: 'finance-tracker-backup.json', modifiedTime: '2026-03-01T12:00:00Z', trashed: false }]
           : [];
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ files }) });
-      }
-      return route.fulfill({ status: 404, body: '{}' });
-    });
-
-    await page.route('https://sheets.googleapis.com/**', async route => {
-      const url = route.request().url();
-      const method = route.request().method();
-      if (url.endsWith('/v4/spreadsheets') && method === 'POST') {
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ spreadsheetId: 'sheet-123', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/sheet-123/edit' }),
-        });
-      }
-      if (url.includes(':clear') && method === 'POST') {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-      }
-      if (url.includes('/values/') && method === 'PUT') {
-        sheetValuesWritten = JSON.parse(route.request().postData() || '{}');
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updatedRows: 2 }) });
       }
       return route.fulfill({ status: 404, body: '{}' });
     });
@@ -488,6 +489,13 @@ test.describe('Google Drive Sync & Sheets Export', () => {
     // Save backup to Drive
     await page.click('#gdrive-push-btn');
     await expect(page.locator('#gdrive-feedback')).toContainText('Saved backup to Google Drive');
+    await expect(page.locator('#gdrive-feedback')).toContainText('1 transaction');
+    await expect(page.locator('#gdrive-feedback')).toHaveClass(/gdrive-feedback-animate/);
+    expect(createdFolders).toEqual([
+      { name: 'apps', parent: 'root' },
+      { name: 'finance-tracker', parent: 'folder-apps' },
+    ]);
+    expect(savedBackupBody).toContain('"parents":["folder-finance-tracker"]');
     expect(savedBackupBody).toContain('STARBUCKS');
 
     // Wipe local data to simulate restoring on another device
@@ -502,17 +510,11 @@ test.describe('Google Drive Sync & Sheets Export', () => {
     // Restore backup from Drive
     await page.click('#gdrive-pull-btn');
     await expect(page.locator('#gdrive-feedback')).toContainText('Restored backup from Google Drive');
+    await expect(page.locator('#gdrive-feedback')).toContainText('1 transaction');
+    await expect(page.locator('#gdrive-feedback')).toHaveClass(/gdrive-feedback-animate/);
     await page.click('[data-view="load"]');
     await expect(page.locator('#total-tx-count')).toHaveText('1');
     await expect(page.locator('#accounts-list')).toContainText('Chase *1234');
-
-    // Export to Google Sheet
-    await page.click('[data-view="settings"]');
-    await page.click('#gdrive-export-sheet-btn');
-    await expect(page.locator('#gdrive-sheet-link')).toBeVisible();
-    await expect(page.locator('#gdrive-sheet-link')).toHaveAttribute('href', 'https://docs.google.com/spreadsheets/d/sheet-123/edit');
-    expect(sheetValuesWritten.values[0]).toEqual(['Account', 'Date', 'Description', 'Amount', 'Category', 'Parent Category', 'Fix']);
-    expect(sheetValuesWritten.values[1]).toEqual(['Chase *1234', '2026-02-01', 'STARBUCKS', -5.75, 'Coffee / Bakery', 'Food', '']);
   });
 
   test('saving an invalid Client ID shows inline error and blocks connect', async ({ page }) => {
