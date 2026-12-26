@@ -88,7 +88,7 @@ function runTests() {
     validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList, sortByDateDesc, sortByDateAsc, filterBySearch,
     exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4, ALL_SUBS, VALID_CATS,
     normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
-    isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildTransactionsSheetRows,
+    isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildTransactionsSheetRows, validateBackupSafety,
   } = lib;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -1666,6 +1666,54 @@ function runTests() {
         { accountKey: 'Chase *1234', date: '2026-02-10', description: 'Unknown', amount: -10, category: '', fix: false },
       ]);
       assertEqual(rows[1], ['Chase *1234', '2026-02-10', 'Unknown', -10, '', '', '']);
+    });
+  });
+
+  // ── validateBackupSafety ─────────────────────────────────────────────────
+  suite('validateBackupSafety', () => {
+    const tx = (accountKey, i) => ({
+      id: `${accountKey}-${i}`, accountKey, date: '2026-02-01', description: `Item ${i}`, amount: -10, category: 'Misc', fix: false,
+    });
+
+    test('given empty local transactions, blocks backup even when cloud is empty', () => {
+      const res = validateBackupSafety([], []);
+      assertEqual(res.ok, false);
+      assert(res.error.includes('no local transactions'), 'mentions no local transactions');
+    });
+
+    test('given non-empty local transactions and no cloud transactions, allows backup', () => {
+      const res = validateBackupSafety([tx('Chase *1234', 1)], []);
+      assertEqual(res.ok, true);
+      assertEqual(res.violations, []);
+    });
+
+    test('given equal or more local transactions per account than cloud (plus new accounts), allows backup', () => {
+      const cloud = [tx('Chase *1234', 1), tx('Chase *1234', 2), tx('Amex *9999', 1)];
+      const local = [tx('Chase *1234', 1), tx('Chase *1234', 2), tx('Chase *1234', 3), tx('Amex *9999', 1), tx('BofA *4321', 1)];
+      const res = validateBackupSafety(local, cloud);
+      assertEqual(res.ok, true);
+      assertEqual(res.violations, []);
+    });
+
+    test('given fewer local transactions for one account even when total count is higher, blocks backup with per-account details', () => {
+      const cloud = [tx('Chase *1234', 1), tx('Chase *1234', 2), tx('Amex *9999', 1), tx('Amex *9999', 2)];
+      const local = [
+        tx('Chase *1234', 1), tx('Chase *1234', 2), tx('Chase *1234', 3), tx('Chase *1234', 4),
+        tx('Amex *9999', 1), // 1 local vs 2 in cloud
+      ];
+      const res = validateBackupSafety(local, cloud);
+      assertEqual(res.ok, false);
+      assertEqual(res.violations, [{ accountKey: 'Amex *9999', localCount: 1, cloudCount: 2 }]);
+      assert(res.error.includes('Amex *9999 (1 local vs 2 in Drive)'), 'lists shrinking account');
+    });
+
+    test('given an account present in cloud that is completely missing locally, blocks backup', () => {
+      const cloud = [tx('Chase *1234', 1), tx('Amex *9999', 1)];
+      const local = [tx('Chase *1234', 1), tx('Chase *1234', 2)];
+      const res = validateBackupSafety(local, cloud);
+      assertEqual(res.ok, false);
+      assertEqual(res.violations, [{ accountKey: 'Amex *9999', localCount: 0, cloudCount: 1 }]);
+      assert(res.error.includes('Amex *9999 (0 local vs 1 in Drive)'), 'lists missing account');
     });
   });
 

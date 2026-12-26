@@ -551,4 +551,79 @@ test.describe('Google Drive Sync & Sheets Export', () => {
     await page.click('[data-view="load"]');
     await expect(page.locator('#total-tx-count')).toHaveText('1');
   });
+
+  test('blocks saving backup when local transactions are empty without calling Drive upload', async ({ page }) => {
+    await mockGoogleAuth(page);
+    let uploadAttempted = false;
+    await page.route('https://www.googleapis.com/**', async route => {
+      if (route.request().url().includes('/upload/')) uploadAttempted = true;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ files: [] }) });
+    });
+
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.click('[data-view="settings"]');
+    await page.fill('#gdrive-client-id', MOCK_CLIENT_ID);
+    await page.click('#gdrive-save-client-id-btn');
+    await page.click('#gdrive-connect-btn');
+    await page.click('#gdrive-push-btn');
+
+    await expect(page.locator('#gdrive-feedback')).toBeVisible();
+    await expect(page.locator('#gdrive-feedback')).toContainText('no local transactions');
+    expect(uploadAttempted).toBe(false);
+  });
+
+  test('blocks saving backup when any account has fewer local transactions than stored in Drive', async ({ page }) => {
+    await mockGoogleAuth(page);
+    let uploadAttempted = false;
+    const cloudBackup = JSON.stringify({
+      accounts: [{ id: 'a1', name: 'Chase', last4: '1234', type: 'credit', inputCsvFormat: ['date', 'description', 'amount'] }],
+      payeeRules: {},
+      transactions: [
+        { id: 'c1', accountKey: 'Chase *1234', date: '2026-02-01', description: 'TX 1', amount: -10, category: 'Misc', fix: false },
+        { id: 'c2', accountKey: 'Chase *1234', date: '2026-02-02', description: 'TX 2', amount: -20, category: 'Misc', fix: false },
+        { id: 'c3', accountKey: 'Amex *9999', date: '2026-02-03', description: 'TX 3', amount: -30, category: 'Misc', fix: false },
+      ],
+    });
+
+    await page.route('https://www.googleapis.com/**', async route => {
+      const url = route.request().url();
+      if (url.includes('/upload/')) {
+        uploadAttempted = true;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      }
+      if (url.includes('/drive/v3/files/drive-file-1') && url.includes('alt=media')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: cloudBackup });
+      }
+      if (url.includes('/drive/v3/files')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ files: [{ id: 'drive-file-1', name: 'finance-tracker-backup.json', trashed: false, modifiedTime: '2026-03-01T12:00:00Z' }] }),
+        });
+      }
+      return route.fulfill({ status: 404, body: '{}' });
+    });
+
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.evaluate(() => {
+      // Total is 3 (same as cloud), but Amex *9999 has 0 local vs 1 in Drive
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'l1', accountKey: 'Chase *1234', date: '2026-02-01', description: 'TX 1', amount: -10, category: 'Misc', fix: false },
+        { id: 'l2', accountKey: 'Chase *1234', date: '2026-02-02', description: 'TX 2', amount: -20, category: 'Misc', fix: false },
+        { id: 'l3', accountKey: 'Chase *1234', date: '2026-02-04', description: 'TX 4', amount: -40, category: 'Misc', fix: false },
+      ]));
+    });
+    await page.reload();
+    await page.click('[data-view="settings"]');
+    await page.fill('#gdrive-client-id', MOCK_CLIENT_ID);
+    await page.click('#gdrive-save-client-id-btn');
+    await page.click('#gdrive-connect-btn');
+    await page.click('#gdrive-push-btn');
+
+    await expect(page.locator('#gdrive-feedback')).toBeVisible();
+    await expect(page.locator('#gdrive-feedback')).toContainText('Amex *9999 (0 local vs 1 in Drive)');
+    expect(uploadAttempted).toBe(false);
+  });
 });

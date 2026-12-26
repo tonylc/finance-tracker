@@ -2686,6 +2686,53 @@ async function findDriveFile(filename, mimeType = null) {
 async function pushBackupToDrive() {
   if (!gdriveAccessToken) return;
   try {
+    const localCheck = validateBackupSafety(state.transactions, []);
+    if (!localCheck.ok) {
+      showGDriveFeedback(localCheck.error, true);
+      return;
+    }
+
+    let fileId = gdriveConfig.backupFileId;
+    if (!fileId) {
+      const existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
+      if (existing) fileId = existing.id;
+    }
+
+    if (fileId) {
+      let cloudRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+        headers: { Authorization: `Bearer ${gdriveAccessToken}` },
+      });
+      if (cloudRes.status === 404) {
+        fileId = '';
+        gdriveConfig.backupFileId = '';
+        saveGDriveConfig();
+        const existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
+        if (existing) {
+          fileId = existing.id;
+          cloudRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+            headers: { Authorization: `Bearer ${gdriveAccessToken}` },
+          });
+        } else {
+          cloudRes = null;
+        }
+      }
+
+      if (cloudRes) {
+        if (!cloudRes.ok) {
+          throw new Error(`Could not verify existing Google Drive backup before saving (${cloudRes.status}).`);
+        }
+        const parsedCloud = importBackupJSON(await cloudRes.text());
+        if (!parsedCloud.ok) {
+          throw new Error('Existing Google Drive backup could not be parsed; upload aborted to avoid overwriting cloud data.');
+        }
+        const safety = validateBackupSafety(state.transactions, parsedCloud.data.transactions || []);
+        if (!safety.ok) {
+          showGDriveFeedback(safety.error, true);
+          return;
+        }
+      }
+    }
+
     const jsonContent = exportBackupJSON({
       accounts: state.userConfig.accounts,
       payeeRules: state.userConfig.payeeRules,
@@ -2695,44 +2742,17 @@ async function pushBackupToDrive() {
     const metadata = { name: GDRIVE_BACKUP_FILENAME, mimeType: 'application/json' };
     const body = buildDriveMultipartBody(metadata, jsonContent, boundary);
 
-    let fileId = gdriveConfig.backupFileId;
-    if (!fileId) {
-      const existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
-      if (existing) fileId = existing.id;
-    }
-
-    let res = null;
-    if (fileId) {
-      res = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,modifiedTime`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${gdriveAccessToken}`,
-          'Content-Type': `multipart/related; boundary=${boundary}`,
-        },
-        body,
-      });
-      if (res.status === 404) {
-        fileId = '';
-        gdriveConfig.backupFileId = '';
-        const existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
-        if (existing) fileId = existing.id;
-        res = null;
-      }
-    }
-
-    if (!res) {
-      const endpoint = fileId
-        ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,modifiedTime`
-        : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime';
-      res = await fetch(endpoint, {
-        method: fileId ? 'PATCH' : 'POST',
-        headers: {
-          Authorization: `Bearer ${gdriveAccessToken}`,
-          'Content-Type': `multipart/related; boundary=${boundary}`,
-        },
-        body,
-      });
-    }
+    const endpoint = fileId
+      ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,modifiedTime`
+      : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime';
+    const res = await fetch(endpoint, {
+      method: fileId ? 'PATCH' : 'POST',
+      headers: {
+        Authorization: `Bearer ${gdriveAccessToken}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    });
 
     if (!res.ok) throw new Error(`Drive upload failed (${res.status}).`);
     const uploaded = await res.json();
@@ -3543,13 +3563,59 @@ function buildTransactionsSheetRows(transactions = []) {
   return [header, ...rows];
 }
 
+function validateBackupSafety(localTransactions, cloudTransactions) {
+  if (!Array.isArray(localTransactions) || localTransactions.length === 0) {
+    return {
+      ok: false,
+      violations: [],
+      error: 'Cannot save backup: no local transactions loaded.',
+    };
+  }
+
+  const localCounts = {};
+  localTransactions.forEach(t => {
+    if (t && t.accountKey) {
+      localCounts[t.accountKey] = (localCounts[t.accountKey] || 0) + 1;
+    }
+  });
+
+  const cloudCounts = {};
+  if (Array.isArray(cloudTransactions)) {
+    cloudTransactions.forEach(t => {
+      if (t && t.accountKey) {
+        cloudCounts[t.accountKey] = (cloudCounts[t.accountKey] || 0) + 1;
+      }
+    });
+  }
+
+  const violations = [];
+  Object.keys(cloudCounts).sort().forEach(accountKey => {
+    const localCount = localCounts[accountKey] || 0;
+    const cloudCount = cloudCounts[accountKey];
+    if (localCount < cloudCount) {
+      violations.push({ accountKey, localCount, cloudCount });
+    }
+  });
+
+  if (violations.length > 0) {
+    const details = violations.map(v => `${v.accountKey} (${v.localCount} local vs ${v.cloudCount} in Drive)`).join(', ');
+    return {
+      ok: false,
+      violations,
+      error: `Backup blocked: local data has fewer transactions than Google Drive for ${details}. Restore from Drive first to avoid overwriting cloud data.`,
+    };
+  }
+
+  return { ok: true, violations: [] };
+}
+
 window.__financeLib = {
   parseCSV, parseCSVLine, isHeaderRow, isSummaryRow, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
   parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
   totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
   exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,
   normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
-  isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildTransactionsSheetRows,
+  isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildTransactionsSheetRows, validateBackupSafety,
   CAT_LIST, ALL_SUBS, VALID_CATS, SUB_TO_PARENT,
 };
 </script>
