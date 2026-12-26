@@ -667,6 +667,46 @@
       </table>
     </div>
 
+    <!-- Google Drive Sync & Sheets Export -->
+    <div class="card" id="gdrive-card">
+      <div class="flex-between" style="margin-bottom:10px;">
+        <h3 style="margin:0;">Google Drive Sync &amp; Sheets Export</h3>
+        <span id="gdrive-status" style="font-size:12px;color:#555;font-weight:600;">Not configured</span>
+      </div>
+      <p style="font-size:12px;color:#777;margin-bottom:12px;">Back up your accounts, payee rules, and transactions directly to your own Google Drive (<code>finance-tracker-backup.json</code>) or export transactions to a Google Sheet (<code>Finance Tracker Export</code>). Uses only the <code>drive.file</code> scope (files created by this app).</p>
+
+      <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+        <div style="flex:1;min-width:240px;">
+          <label for="gdrive-client-id" style="font-size:12px;color:#555;">Google OAuth Client ID</label>
+          <input type="text" id="gdrive-client-id" placeholder="1234567890-xxxx.apps.googleusercontent.com" style="font-family:monospace;font-size:12px;margin-top:4px;">
+        </div>
+        <button class="btn btn-primary btn-sm" id="gdrive-save-client-id-btn">Save Client ID</button>
+      </div>
+
+      <details style="margin-bottom:12px;font-size:12px;color:#555;">
+        <summary style="cursor:pointer;font-weight:600;color:#1a1a2e;">Setup guide: how to create a free Google OAuth Client ID</summary>
+        <ol style="margin:8px 0 0 18px;line-height:1.6;">
+          <li>Open <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console</a> and create (or select) a project.</li>
+          <li>Enable <strong>Google Drive API</strong> and <strong>Google Sheets API</strong> under <em>APIs &amp; Services → Library</em>.</li>
+          <li>Configure the <strong>OAuth consent screen</strong> (External, keep in <em>Testing</em> mode) and add your own Google email under <em>Test users</em>.</li>
+          <li>Under <em>APIs &amp; Services → Credentials</em>, create an <strong>OAuth 2.0 Client ID</strong> of type <strong>Web application</strong>.</li>
+          <li>Add your app origin(s) under <em>Authorized JavaScript origins</em> (e.g. <code>https://&lt;user&gt;.github.io</code> and <code>http://localhost:8000</code>).</li>
+          <li>Copy the generated Client ID ending in <code>.apps.googleusercontent.com</code> and paste it above.</li>
+        </ol>
+      </details>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button class="btn btn-primary btn-sm" id="gdrive-connect-btn" disabled>Connect Google Drive</button>
+        <button class="btn btn-sm" id="gdrive-disconnect-btn" style="display:none;background:#eee;color:#333;">Disconnect</button>
+        <button class="btn btn-success btn-sm" id="gdrive-push-btn" disabled>Save Backup to Drive</button>
+        <button class="btn btn-primary btn-sm" id="gdrive-pull-btn" disabled>Restore Backup from Drive</button>
+        <button class="btn btn-primary btn-sm" id="gdrive-export-sheet-btn" disabled>Export to Google Sheet</button>
+        <a id="gdrive-sheet-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none;font-size:12px;font-weight:600;color:#1a73e8;margin-left:4px;">Open Google Sheet &#8599;</a>
+      </div>
+
+      <div id="gdrive-feedback" class="alert" style="display:none;margin-top:10px;"></div>
+    </div>
+
     <!-- Export Settings -->
     <div class="card">
       <h3 style="margin:0 0 12px;">Export Settings</h3>
@@ -2433,28 +2473,19 @@ function doExportSettings(includeTransactions = false) {
   document.getElementById('settings-export-section').style.display = 'block';
 }
 
-function doImportSettings() {
-  const raw = document.getElementById('settings-import-field').value.trim();
-  const errEl = document.getElementById('settings-import-error');
-  const result = importBackupJSON(raw);
-  if (!result.ok) {
-    errEl.textContent = result.error;
-    errEl.style.display = 'block';
-    document.getElementById('settings-import-section').style.display = 'none';
-    return;
-  }
-  result.data.accounts.forEach(a => { if (!a.id) a.id = crypto.randomUUID(); });
-  state.userConfig.accounts = result.data.accounts;
-  if (result.data.payeeRules !== undefined) {
-    state.userConfig.payeeRules = result.data.payeeRules;
+function applyImportedBackup(data) {
+  data.accounts.forEach(a => { if (!a.id) a.id = crypto.randomUUID(); });
+  state.userConfig.accounts = data.accounts;
+  if (data.payeeRules !== undefined) {
+    state.userConfig.payeeRules = data.payeeRules;
     renderPayeeRules();
   }
   saveConfig();
   populateAccountDropdowns();
   renderSettingsTable();
 
-  if (result.data.transactions !== undefined) {
-    state.transactions = result.data.transactions;
+  if (data.transactions !== undefined) {
+    state.transactions = data.transactions;
     const seen = new Set();
     state.accounts = [];
     state.transactions.forEach(t => {
@@ -2470,11 +2501,369 @@ function doImportSettings() {
       document.getElementById('load-summary').style.display = 'none';
     }
   }
+}
+
+function doImportSettings() {
+  const raw = document.getElementById('settings-import-field').value.trim();
+  const errEl = document.getElementById('settings-import-error');
+  const result = importBackupJSON(raw);
+  if (!result.ok) {
+    errEl.textContent = result.error;
+    errEl.style.display = 'block';
+    document.getElementById('settings-import-section').style.display = 'none';
+    return;
+  }
+  applyImportedBackup(result.data);
 
   errEl.style.display = 'none';
   document.getElementById('settings-import-pretty').textContent = JSON.stringify(result.data, null, 2);
   document.getElementById('settings-import-section').style.display = 'block';
 }
+
+// ══════════════════════════════════════════════════
+//  GOOGLE DRIVE SYNC & SHEETS EXPORT
+// ══════════════════════════════════════════════════
+const GDRIVE_STORAGE_KEY = 'financeTrackerGDrive';
+const GDRIVE_BACKUP_FILENAME = 'finance-tracker-backup.json';
+const GDRIVE_SHEET_TITLE = 'Finance Tracker Export';
+const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+
+let gdriveAccessToken = null;
+let gdriveTokenClient = null;
+let gdriveConfig = { clientId: '', backupFileId: '', sheetId: '', sheetUrl: '', lastSyncedAt: '' };
+
+function loadGDriveConfig() {
+  try {
+    const raw = localStorage.getItem(GDRIVE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        gdriveConfig = {
+          clientId: typeof parsed.clientId === 'string' ? parsed.clientId : '',
+          backupFileId: typeof parsed.backupFileId === 'string' ? parsed.backupFileId : '',
+          sheetId: typeof parsed.sheetId === 'string' ? parsed.sheetId : '',
+          sheetUrl: typeof parsed.sheetUrl === 'string' ? parsed.sheetUrl : '',
+          lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : '',
+        };
+      }
+    }
+  } catch (e) { /* ignore corrupt storage */ }
+}
+
+function saveGDriveConfig() {
+  localStorage.setItem(GDRIVE_STORAGE_KEY, JSON.stringify(gdriveConfig));
+}
+
+function showGDriveFeedback(msg, isError = false) {
+  const el = document.getElementById('gdrive-feedback');
+  el.textContent = msg;
+  el.className = 'alert ' + (isError ? 'alert-error' : 'alert-success');
+  el.style.display = 'block';
+}
+
+function renderGDriveUI() {
+  const hasClientId = isValidGoogleClientId(gdriveConfig.clientId);
+  const connected = Boolean(gdriveAccessToken);
+  const statusEl = document.getElementById('gdrive-status');
+  const syncSuffix = gdriveConfig.lastSyncedAt ? ` · Last synced ${gdriveConfig.lastSyncedAt}` : '';
+
+  if (!hasClientId) {
+    statusEl.textContent = 'Not configured';
+    statusEl.style.color = '#777';
+  } else if (connected) {
+    statusEl.textContent = 'Connected' + syncSuffix;
+    statusEl.style.color = '#1b5e20';
+  } else {
+    statusEl.textContent = 'Disconnected' + syncSuffix;
+    statusEl.style.color = '#555';
+  }
+
+  document.getElementById('gdrive-connect-btn').disabled = !hasClientId || connected;
+  document.getElementById('gdrive-disconnect-btn').style.display = connected ? 'inline-block' : 'none';
+  document.getElementById('gdrive-push-btn').disabled = !connected;
+  document.getElementById('gdrive-pull-btn').disabled = !connected;
+  document.getElementById('gdrive-export-sheet-btn').disabled = !connected;
+
+  const sheetLink = document.getElementById('gdrive-sheet-link');
+  if (gdriveConfig.sheetUrl) {
+    sheetLink.href = gdriveConfig.sheetUrl;
+    sheetLink.style.display = 'inline-block';
+  } else {
+    sheetLink.style.display = 'none';
+  }
+}
+
+function initGDrive() {
+  loadGDriveConfig();
+  document.getElementById('gdrive-client-id').value = gdriveConfig.clientId || '';
+  renderGDriveUI();
+}
+
+function saveGDriveClientId() {
+  const val = document.getElementById('gdrive-client-id').value.trim();
+  if (!isValidGoogleClientId(val)) {
+    gdriveConfig.clientId = '';
+    saveGDriveConfig();
+    renderGDriveUI();
+    showGDriveFeedback('Invalid Google OAuth Client ID. It must end with .apps.googleusercontent.com and contain no spaces.', true);
+    return;
+  }
+  gdriveConfig.clientId = val;
+  saveGDriveConfig();
+  renderGDriveUI();
+  showGDriveFeedback('Saved Google OAuth Client ID.');
+}
+
+function ensureGsiLoaded() {
+  if (window.google && window.google.accounts && window.google.accounts.oauth2) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Failed to load Google Identity Services script.')), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Failed to load Google Identity Services script.'));
+    document.head.appendChild(script);
+  });
+}
+
+async function connectGDrive() {
+  if (!isValidGoogleClientId(gdriveConfig.clientId)) {
+    showGDriveFeedback('Please save a valid Google OAuth Client ID ending in .apps.googleusercontent.com first.', true);
+    return;
+  }
+  try {
+    await ensureGsiLoaded();
+    gdriveTokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: gdriveConfig.clientId,
+      scope: GDRIVE_SCOPE,
+      callback: (resp) => {
+        if (!resp || resp.error || !resp.access_token) {
+          showGDriveFeedback('Google sign-in failed: ' + (resp && resp.error ? resp.error : 'No access token returned.'), true);
+          return;
+        }
+        gdriveAccessToken = resp.access_token;
+        renderGDriveUI();
+        showGDriveFeedback('Connected to Google Drive.');
+      },
+    });
+    gdriveTokenClient.requestAccessToken({ prompt: '' });
+  } catch (e) {
+    showGDriveFeedback(e.message || 'Failed to connect to Google Drive.', true);
+  }
+}
+
+function disconnectGDrive() {
+  if (gdriveAccessToken && window.google && window.google.accounts && window.google.accounts.oauth2 && typeof window.google.accounts.oauth2.revoke === 'function') {
+    window.google.accounts.oauth2.revoke(gdriveAccessToken, () => {});
+  }
+  gdriveAccessToken = null;
+  renderGDriveUI();
+  showGDriveFeedback('Disconnected from Google Drive.');
+}
+
+async function findDriveFile(filename, mimeType = null) {
+  const escaped = filename.replace(/'/g, "\\'");
+  let q = `name='${escaped}' and trashed=false`;
+  if (mimeType) q += ` and mimeType='${mimeType}'`;
+  const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime,trashed)`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${gdriveAccessToken}` },
+  });
+  if (!res.ok) throw new Error(`Drive search failed (${res.status}).`);
+  const data = await res.json();
+  return parseDriveFileList(data, filename);
+}
+
+async function pushBackupToDrive() {
+  if (!gdriveAccessToken) return;
+  try {
+    const jsonContent = exportBackupJSON({
+      accounts: state.userConfig.accounts,
+      payeeRules: state.userConfig.payeeRules,
+      transactions: state.transactions,
+    });
+    const boundary = 'finance_tracker_boundary';
+    const metadata = { name: GDRIVE_BACKUP_FILENAME, mimeType: 'application/json' };
+    const body = buildDriveMultipartBody(metadata, jsonContent, boundary);
+
+    let fileId = gdriveConfig.backupFileId;
+    if (!fileId) {
+      const existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
+      if (existing) fileId = existing.id;
+    }
+
+    let res = null;
+    if (fileId) {
+      res = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,modifiedTime`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${gdriveAccessToken}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      });
+      if (res.status === 404) {
+        fileId = '';
+        gdriveConfig.backupFileId = '';
+        const existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
+        if (existing) fileId = existing.id;
+        res = null;
+      }
+    }
+
+    if (!res) {
+      const endpoint = fileId
+        ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,modifiedTime`
+        : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime';
+      res = await fetch(endpoint, {
+        method: fileId ? 'PATCH' : 'POST',
+        headers: {
+          Authorization: `Bearer ${gdriveAccessToken}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      });
+    }
+
+    if (!res.ok) throw new Error(`Drive upload failed (${res.status}).`);
+    const uploaded = await res.json();
+    gdriveConfig.backupFileId = uploaded.id || fileId;
+    gdriveConfig.lastSyncedAt = uploaded.modifiedTime || new Date().toISOString();
+    saveGDriveConfig();
+    renderGDriveUI();
+    showGDriveFeedback('Saved backup to Google Drive.');
+  } catch (e) {
+    showGDriveFeedback(e.message || 'Failed to save backup to Google Drive.', true);
+  }
+}
+
+async function pullBackupFromDrive() {
+  if (!gdriveAccessToken) return;
+  try {
+    let fileId = gdriveConfig.backupFileId;
+    if (!fileId) {
+      const existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
+      if (existing) fileId = existing.id;
+    }
+    if (!fileId) {
+      showGDriveFeedback('No backup file found in Google Drive.', true);
+      return;
+    }
+
+    let res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+      headers: { Authorization: `Bearer ${gdriveAccessToken}` },
+    });
+    if (res.status === 404) {
+      gdriveConfig.backupFileId = '';
+      saveGDriveConfig();
+      const existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
+      if (!existing) {
+        showGDriveFeedback('No backup file found in Google Drive.', true);
+        return;
+      }
+      fileId = existing.id;
+      res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+        headers: { Authorization: `Bearer ${gdriveAccessToken}` },
+      });
+    }
+    if (!res.ok) throw new Error(`Drive download failed (${res.status}).`);
+
+    const rawText = await res.text();
+    const result = importBackupJSON(rawText);
+    if (!result.ok) {
+      showGDriveFeedback('Backup file is invalid: ' + result.error, true);
+      return;
+    }
+
+    applyImportedBackup(result.data);
+    gdriveConfig.backupFileId = fileId;
+    gdriveConfig.lastSyncedAt = new Date().toISOString();
+    saveGDriveConfig();
+    renderGDriveUI();
+    showGDriveFeedback('Restored backup from Google Drive.');
+  } catch (e) {
+    showGDriveFeedback(e.message || 'Failed to restore backup from Google Drive.', true);
+  }
+}
+
+async function exportToGoogleSheet() {
+  if (!gdriveAccessToken) return;
+  try {
+    let sheetId = gdriveConfig.sheetId;
+    let sheetUrl = gdriveConfig.sheetUrl;
+
+    if (!sheetId) {
+      const existing = await findDriveFile(GDRIVE_SHEET_TITLE, 'application/vnd.google-apps.spreadsheet');
+      if (existing) {
+        sheetId = existing.id;
+        sheetUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
+      }
+    }
+
+    if (!sheetId) {
+      const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${gdriveAccessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          properties: { title: GDRIVE_SHEET_TITLE },
+          sheets: [{ properties: { title: 'Transactions' } }],
+        }),
+      });
+      if (!createRes.ok) throw new Error(`Failed to create Google Sheet (${createRes.status}).`);
+      const created = await createRes.json();
+      sheetId = created.spreadsheetId;
+      sheetUrl = created.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
+    }
+
+    const clearRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/Transactions:clear`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${gdriveAccessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    if (!clearRes.ok) throw new Error(`Failed to clear Google Sheet (${clearRes.status}).`);
+
+    const rows = buildTransactionsSheetRows(state.transactions);
+    const updateRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/Transactions!A1?valueInputOption=USER_ENTERED`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${gdriveAccessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ values: rows }),
+    });
+    if (!updateRes.ok) throw new Error(`Failed to update Google Sheet (${updateRes.status}).`);
+
+    gdriveConfig.sheetId = sheetId;
+    gdriveConfig.sheetUrl = sheetUrl;
+    saveGDriveConfig();
+    renderGDriveUI();
+    showGDriveFeedback(`Exported ${rows.length - 1} transaction(s) to Google Sheet.`);
+  } catch (e) {
+    showGDriveFeedback(e.message || 'Failed to export to Google Sheet.', true);
+  }
+}
+
+document.getElementById('gdrive-save-client-id-btn').addEventListener('click', saveGDriveClientId);
+document.getElementById('gdrive-connect-btn').addEventListener('click', connectGDrive);
+document.getElementById('gdrive-disconnect-btn').addEventListener('click', disconnectGDrive);
+document.getElementById('gdrive-push-btn').addEventListener('click', pushBackupToDrive);
+document.getElementById('gdrive-pull-btn').addEventListener('click', pullBackupFromDrive);
+document.getElementById('gdrive-export-sheet-btn').addEventListener('click', exportToGoogleSheet);
 
 function renderSettingsTable() {
   const accounts = state.userConfig.accounts;
@@ -2828,6 +3217,7 @@ loadConfig();
 loadPersistedTransactions();
 populateAccountDropdowns();
 renderPayeeRules();
+initGDrive();
 
 // ══════════════════════════════════════════════════
 //  EXPOSE PURE FUNCTIONS FOR TESTS
@@ -3114,12 +3504,52 @@ function importBackupJSON(jsonString) {
   return { ok: true, data };
 }
 
+function isValidGoogleClientId(clientId) {
+  if (typeof clientId !== 'string') return false;
+  const trimmed = clientId.trim();
+  const suffix = '.apps.googleusercontent.com';
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  if (!trimmed.endsWith(suffix)) return false;
+  return trimmed.length > suffix.length;
+}
+
+function buildDriveMultipartBody(metadata, jsonContent, boundary = 'finance_tracker_boundary') {
+  return `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${jsonContent}\r\n--${boundary}--`;
+}
+
+function parseDriveFileList(responseJson, filename) {
+  if (!responseJson || !Array.isArray(responseJson.files)) return null;
+  const match = responseJson.files.find(f => f && f.name === filename && !f.trashed && f.id);
+  if (!match) return null;
+  return { id: match.id, name: match.name, modifiedTime: match.modifiedTime || '' };
+}
+
+function buildTransactionsSheetRows(transactions = []) {
+  const header = ['Account', 'Date', 'Description', 'Amount', 'Category', 'Parent Category', 'Fix'];
+  const sorted = [...(Array.isArray(transactions) ? transactions : [])].sort((a, b) => {
+    const acctCmp = (a.accountKey || '').localeCompare(b.accountKey || '');
+    if (acctCmp !== 0) return acctCmp;
+    return (a.date || '').localeCompare(b.date || '');
+  });
+  const rows = sorted.map(t => [
+    t.accountKey || '',
+    t.date || '',
+    t.description || '',
+    t.amount,
+    t.category || '',
+    (t.category && SUB_TO_PARENT[t.category]) ? SUB_TO_PARENT[t.category] : '',
+    t.fix ? 'Yes' : '',
+  ]);
+  return [header, ...rows];
+}
+
 window.__financeLib = {
   parseCSV, parseCSVLine, isHeaderRow, isSummaryRow, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
   parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
   totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
   exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,
   normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
+  isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildTransactionsSheetRows,
   CAT_LIST, ALL_SUBS, VALID_CATS, SUB_TO_PARENT,
 };
 </script>

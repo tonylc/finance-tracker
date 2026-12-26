@@ -88,6 +88,7 @@ function runTests() {
     validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList, sortByDateDesc, sortByDateAsc, filterBySearch,
     exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4, ALL_SUBS, VALID_CATS,
     normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
+    isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildTransactionsSheetRows,
   } = lib;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -1589,6 +1590,82 @@ function runTests() {
       const badCat  = 'Account,Date,Description,Amount,Category,Fix\nChase *1234,2026-01-10,FOO,-5,InvalidCat,false';
       assertEqual(parseAllTransactionsCSV(badAcct).ok, false);
       assertEqual(parseAllTransactionsCSV(badCat).ok, false);
+    });
+  });
+
+  // ── isValidGoogleClientId ────────────────────────────────────────────────
+  suite('isValidGoogleClientId', () => {
+    test('given a valid Google OAuth Web Client ID, returns true', () => {
+      assertEqual(isValidGoogleClientId('1234567890-abcdef123456.apps.googleusercontent.com'), true);
+    });
+
+    test('given a valid Client ID with leading/trailing whitespace, returns true', () => {
+      assertEqual(isValidGoogleClientId('  123456-abc.apps.googleusercontent.com  '), true);
+    });
+
+    test('given empty string, non-string, internal spaces, or wrong suffix, returns false', () => {
+      assertEqual(isValidGoogleClientId(''), false);
+      assertEqual(isValidGoogleClientId(null), false);
+      assertEqual(isValidGoogleClientId('not-a-client-id'), false);
+      assertEqual(isValidGoogleClientId('.apps.googleusercontent.com'), false);
+      assertEqual(isValidGoogleClientId('123 456.apps.googleusercontent.com'), false);
+    });
+  });
+
+  // ── buildDriveMultipartBody ──────────────────────────────────────────────
+  suite('buildDriveMultipartBody', () => {
+    test('builds valid multipart/related body with JSON metadata and content parts', () => {
+      const metadata = { name: 'finance-tracker-backup.json', mimeType: 'application/json' };
+      const content = '{"accounts":[]}';
+      const body = buildDriveMultipartBody(metadata, content, 'test-boundary');
+      assert(body.startsWith('--test-boundary\r\n'), 'starts with boundary');
+      assert(body.includes('Content-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(metadata)), 'includes metadata JSON');
+      assert(body.includes('--test-boundary\r\nContent-Type: application/json\r\n\r\n' + content), 'includes content JSON');
+      assert(body.endsWith('--test-boundary--'), 'ends with closing boundary');
+    });
+  });
+
+  // ── parseDriveFileList ───────────────────────────────────────────────────
+  suite('parseDriveFileList', () => {
+    test('given matching non-trashed file in Drive response, returns normalized file descriptor', () => {
+      const res = parseDriveFileList({
+        files: [
+          { id: 'f1', name: 'other.json', trashed: false, modifiedTime: '2026-01-01T00:00:00Z' },
+          { id: 'f2', name: 'finance-tracker-backup.json', trashed: true, modifiedTime: '2026-01-02T00:00:00Z' },
+          { id: 'f3', name: 'finance-tracker-backup.json', trashed: false, modifiedTime: '2026-01-03T00:00:00Z' },
+        ],
+      }, 'finance-tracker-backup.json');
+      assertEqual(res, { id: 'f3', name: 'finance-tracker-backup.json', modifiedTime: '2026-01-03T00:00:00Z' });
+    });
+
+    test('given empty, missing, or non-matching file list, returns null', () => {
+      assertEqual(parseDriveFileList({ files: [] }, 'finance-tracker-backup.json'), null);
+      assertEqual(parseDriveFileList(null, 'finance-tracker-backup.json'), null);
+      assertEqual(parseDriveFileList({ files: [{ id: 'f1', name: 'other.json' }] }, 'finance-tracker-backup.json'), null);
+    });
+  });
+
+  // ── buildTransactionsSheetRows ───────────────────────────────────────────
+  suite('buildTransactionsSheetRows', () => {
+    test('outputs header row and sorts transactions by accountKey then date ascending with parent category', () => {
+      const txs = [
+        { accountKey: 'Chase *1234', date: '2026-02-15', description: 'Coffee', amount: -4.5, category: 'Coffee / Bakery', fix: false },
+        { accountKey: 'Amex *9999', date: '2026-02-20', description: 'Dinner', amount: -50, category: 'Restaurants', fix: true },
+        { accountKey: 'Chase *1234', date: '2026-02-01', description: 'Groceries', amount: -30, category: 'Groceries', fix: false },
+      ];
+      const rows = buildTransactionsSheetRows(txs);
+      assertEqual(rows[0], ['Account', 'Date', 'Description', 'Amount', 'Category', 'Parent Category', 'Fix']);
+      assertEqual(rows[1], ['Amex *9999', '2026-02-20', 'Dinner', -50, 'Restaurants', 'Food', 'Yes']);
+      assertEqual(rows[2], ['Chase *1234', '2026-02-01', 'Groceries', -30, 'Groceries', 'Food', '']);
+      assertEqual(rows[3], ['Chase *1234', '2026-02-15', 'Coffee', -4.5, 'Coffee / Bakery', 'Food', '']);
+    });
+
+    test('given empty array or uncategorized transaction, handles gracefully without throwing', () => {
+      assertEqual(buildTransactionsSheetRows([]), [['Account', 'Date', 'Description', 'Amount', 'Category', 'Parent Category', 'Fix']]);
+      const rows = buildTransactionsSheetRows([
+        { accountKey: 'Chase *1234', date: '2026-02-10', description: 'Unknown', amount: -10, category: '', fix: false },
+      ]);
+      assertEqual(rows[1], ['Chase *1234', '2026-02-10', 'Unknown', -10, '', '', '']);
     });
   });
 

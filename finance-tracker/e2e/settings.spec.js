@@ -395,3 +395,160 @@ test.describe('Payee Auto-Categorize Rules', () => {
     await expect(page.locator('#payee-import-error')).toContainText('Unknown');
   });
 });
+
+test.describe('Google Drive Sync & Sheets Export', () => {
+  const MOCK_CLIENT_ID = '1234567890-testclient.apps.googleusercontent.com';
+
+  async function mockGoogleAuth(page) {
+    await page.addInitScript(() => {
+      window.google = {
+        accounts: {
+          oauth2: {
+            initTokenClient: ({ callback }) => ({
+              requestAccessToken: () => callback({ access_token: 'mock-access-token', expires_in: 3600 }),
+            }),
+            revoke: (_token, cb) => { if (cb) cb(); },
+          },
+        },
+      };
+    });
+  }
+
+  test('connects to Google Drive, saves backup, restores backup in fresh state, and exports to Google Sheet', async ({ page }) => {
+    await mockGoogleAuth(page);
+
+    let savedBackupBody = '';
+    let sheetValuesWritten = null;
+
+    await page.route('https://www.googleapis.com/**', async route => {
+      const url = route.request().url();
+      const method = route.request().method();
+
+      // Upload new backup file
+      if (url.includes('/upload/drive/v3/files') && method === 'POST') {
+        savedBackupBody = route.request().postData() || '';
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ id: 'drive-file-1', name: 'finance-tracker-backup.json', modifiedTime: '2026-03-01T12:00:00Z' }),
+        });
+      }
+      // Download backup file content
+      if (url.includes('/drive/v3/files/drive-file-1') && url.includes('alt=media')) {
+        const parts = savedBackupBody.split('\r\n\r\n');
+        const jsonPart = parts[2].split('\r\n--')[0];
+        return route.fulfill({ status: 200, contentType: 'application/json', body: jsonPart });
+      }
+      // List files in Drive
+      if (url.includes('/drive/v3/files') && method === 'GET') {
+        const files = savedBackupBody
+          ? [{ id: 'drive-file-1', name: 'finance-tracker-backup.json', modifiedTime: '2026-03-01T12:00:00Z', trashed: false }]
+          : [];
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ files }) });
+      }
+      return route.fulfill({ status: 404, body: '{}' });
+    });
+
+    await page.route('https://sheets.googleapis.com/**', async route => {
+      const url = route.request().url();
+      const method = route.request().method();
+      if (url.endsWith('/v4/spreadsheets') && method === 'POST') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ spreadsheetId: 'sheet-123', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/sheet-123/edit' }),
+        });
+      }
+      if (url.includes(':clear') && method === 'POST') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      }
+      if (url.includes('/values/') && method === 'PUT') {
+        sheetValuesWritten = JSON.parse(route.request().postData() || '{}');
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updatedRows: 2 }) });
+      }
+      return route.fulfill({ status: 404, body: '{}' });
+    });
+
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.evaluate(() => {
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'tx-1', accountKey: 'Chase *1234', date: '2026-02-01', description: 'STARBUCKS', amount: -5.75, category: 'Coffee / Bakery', fix: false },
+      ]));
+    });
+    await page.reload();
+    await page.click('[data-view="settings"]');
+
+    // Save Client ID and connect
+    await page.fill('#gdrive-client-id', MOCK_CLIENT_ID);
+    await page.click('#gdrive-save-client-id-btn');
+    await page.click('#gdrive-connect-btn');
+    await expect(page.locator('#gdrive-status')).toContainText('Connected');
+
+    // Save backup to Drive
+    await page.click('#gdrive-push-btn');
+    await expect(page.locator('#gdrive-feedback')).toContainText('Saved backup to Google Drive');
+    expect(savedBackupBody).toContain('STARBUCKS');
+
+    // Wipe local data to simulate restoring on another device
+    await page.evaluate(() => {
+      localStorage.removeItem('financeTrackerTx');
+      localStorage.removeItem('financeTrackerConfig');
+    });
+    await page.reload();
+    await page.click('[data-view="settings"]');
+    await page.click('#gdrive-connect-btn');
+
+    // Restore backup from Drive
+    await page.click('#gdrive-pull-btn');
+    await expect(page.locator('#gdrive-feedback')).toContainText('Restored backup from Google Drive');
+    await page.click('[data-view="load"]');
+    await expect(page.locator('#total-tx-count')).toHaveText('1');
+    await expect(page.locator('#accounts-list')).toContainText('Chase *1234');
+
+    // Export to Google Sheet
+    await page.click('[data-view="settings"]');
+    await page.click('#gdrive-export-sheet-btn');
+    await expect(page.locator('#gdrive-sheet-link')).toBeVisible();
+    await expect(page.locator('#gdrive-sheet-link')).toHaveAttribute('href', 'https://docs.google.com/spreadsheets/d/sheet-123/edit');
+    expect(sheetValuesWritten.values[0]).toEqual(['Account', 'Date', 'Description', 'Amount', 'Category', 'Parent Category', 'Fix']);
+    expect(sheetValuesWritten.values[1]).toEqual(['Chase *1234', '2026-02-01', 'STARBUCKS', -5.75, 'Coffee / Bakery', 'Food', '']);
+  });
+
+  test('saving an invalid Client ID shows inline error and blocks connect', async ({ page }) => {
+    await page.goto('index.html');
+    await page.click('[data-view="settings"]');
+    await page.fill('#gdrive-client-id', 'not-valid-id');
+    await page.click('#gdrive-save-client-id-btn');
+    await expect(page.locator('#gdrive-feedback')).toBeVisible();
+    await expect(page.locator('#gdrive-feedback')).toContainText('.apps.googleusercontent.com');
+    await expect(page.locator('#gdrive-connect-btn')).toBeDisabled();
+  });
+
+  test('restoring when no backup exists in Drive shows inline error without losing local data', async ({ page }) => {
+    await mockGoogleAuth(page);
+    await page.route('https://www.googleapis.com/**', async route => {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ files: [] }) });
+    });
+
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.evaluate(() => {
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'keep-1', accountKey: 'Chase *1234', date: '2026-02-01', description: 'KEEP', amount: -10, category: 'Misc', fix: false },
+      ]));
+    });
+    await page.reload();
+    await page.click('[data-view="settings"]');
+
+    await page.fill('#gdrive-client-id', MOCK_CLIENT_ID);
+    await page.click('#gdrive-save-client-id-btn');
+    await page.click('#gdrive-connect-btn');
+    await page.click('#gdrive-pull-btn');
+
+    await expect(page.locator('#gdrive-feedback')).toBeVisible();
+    await expect(page.locator('#gdrive-feedback')).toContainText('No backup file found');
+    await page.click('[data-view="load"]');
+    await expect(page.locator('#total-tx-count')).toHaveText('1');
+  });
+});
