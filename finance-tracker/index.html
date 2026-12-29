@@ -717,33 +717,6 @@
       <div id="gdrive-feedback" class="alert" style="display:none;margin-top:10px;"></div>
     </div>
 
-    <!-- Export Settings -->
-    <div class="card">
-      <h3 style="margin:0 0 12px;">Export Settings</h3>
-      <p style="font-size:12px;color:#777;margin-bottom:10px;">Copy the minified JSON below and save it somewhere safe to restore your account configurations and payee rules in another browser.</p>
-      <button class="btn btn-primary btn-sm" id="settings-export-btn">Export Settings</button>
-      <div id="settings-export-section" style="display:none;margin-top:12px;">
-        <label for="settings-export-field" style="font-size:12px;color:#555;">Minified JSON (copy this)</label>
-        <textarea id="settings-export-field" readonly rows="3" style="font-family:monospace;font-size:11px;margin-top:4px;resize:vertical;"></textarea>
-        <label style="font-size:12px;color:#555;margin-top:10px;display:block;">Pretty-printed preview</label>
-        <pre id="settings-export-pretty" style="background:#f5f5f5;border:1px solid #ddd;border-radius:4px;padding:10px;font-size:11px;overflow:auto;margin-top:4px;white-space:pre-wrap;word-break:break-all;"></pre>
-      </div>
-    </div>
-
-    <!-- Import Settings -->
-    <div class="card">
-      <h3 style="margin:0 0 12px;">Import Settings</h3>
-      <p style="font-size:12px;color:#777;margin-bottom:10px;">Paste a previously exported JSON blob to replace your current account configurations.</p>
-      <label for="settings-import-field" style="font-size:12px;color:#555;">Paste JSON here</label>
-      <textarea id="settings-import-field" rows="3" placeholder='[{"id":"...","name":"...","last4":"...","inputCsvFormat":[...]}]' style="font-family:monospace;font-size:11px;margin-top:4px;resize:vertical;"></textarea>
-      <div id="settings-import-error" class="alert alert-error" style="display:none;margin-top:8px;"></div>
-      <button class="btn btn-primary btn-sm" id="settings-import-btn" style="margin-top:8px;">Import Settings</button>
-      <div id="settings-import-section" style="display:none;margin-top:12px;">
-        <label style="font-size:12px;color:#555;">Imported configuration (pretty-printed)</label>
-        <pre id="settings-import-pretty" style="background:#f5f5f5;border:1px solid #ddd;border-radius:4px;padding:10px;font-size:11px;overflow:auto;margin-top:4px;white-space:pre-wrap;word-break:break-all;"></pre>
-      </div>
-    </div>
-
     <!-- Payee Auto-Categorize Rules -->
     <div class="card" id="payee-rules-card">
       <div class="flex-between" style="margin-bottom:10px;">
@@ -752,7 +725,7 @@
       </div>
       <p style="font-size:12px;color:#777;margin-bottom:12px;">Unassigned transactions in Categorize whose description matches any regex pattern below (case-insensitive) will automatically receive that category.</p>
 
-      <div id="payee-rules-empty" class="empty-state" style="padding:16px 0;">No payee rules configured yet. Import rules below or click &ldquo;Discover Frequent Payees&rdquo;.</div>
+      <div id="payee-rules-empty" class="empty-state" style="padding:16px 0;">No payee rules configured yet. Click &ldquo;Discover Frequent Payees&rdquo; or restore a backup from Google Drive.</div>
       <div id="payee-rules-list" style="display:none;margin-bottom:16px;"></div>
 
       <div id="payee-candidates-section" style="display:none;margin-top:14px;border-top:1px solid #eee;padding-top:12px;">
@@ -772,29 +745,6 @@
             <tbody id="payee-candidates-tbody"></tbody>
           </table>
           <button class="btn btn-success btn-sm" id="payee-add-selected-btn">Add Selected Rules</button>
-        </div>
-      </div>
-
-      <div style="margin-top:16px;border-top:1px solid #eee;padding-top:12px;">
-        <h4 style="margin:0 0 8px;font-size:13px;">Export Payee Rules</h4>
-        <button class="btn btn-primary btn-sm" id="payee-export-btn">Export Payee Rules</button>
-        <div id="payee-export-section" style="display:none;margin-top:10px;">
-          <label for="payee-export-field" style="font-size:12px;color:#555;">Minified JSON (copy this)</label>
-          <textarea id="payee-export-field" readonly rows="3" style="font-family:monospace;font-size:11px;margin-top:4px;resize:vertical;"></textarea>
-          <label style="font-size:12px;color:#555;margin-top:10px;display:block;">Pretty-printed preview</label>
-          <pre id="payee-export-pretty" style="background:#f5f5f5;border:1px solid #ddd;border-radius:4px;padding:10px;font-size:11px;overflow:auto;margin-top:4px;white-space:pre-wrap;word-break:break-all;"></pre>
-        </div>
-      </div>
-
-      <div style="margin-top:16px;border-top:1px solid #eee;padding-top:12px;">
-        <h4 style="margin:0 0 8px;font-size:13px;">Import Payee Rules</h4>
-        <label for="payee-import-field" style="font-size:12px;color:#555;">Paste Payee Rules JSON here</label>
-        <textarea id="payee-import-field" rows="3" placeholder='{"Coffee / Bakery":["STARBUCKS"],"Restaurants":["CHIPOTLE"]}' style="font-family:monospace;font-size:11px;margin-top:4px;resize:vertical;"></textarea>
-        <div id="payee-import-error" class="alert alert-error" style="display:none;margin-top:8px;"></div>
-        <button class="btn btn-primary btn-sm" id="payee-import-btn" style="margin-top:8px;">Import Payee Rules</button>
-        <div id="payee-import-section" style="display:none;margin-top:10px;">
-          <label style="font-size:12px;color:#555;">Imported payee rules (pretty-printed)</label>
-          <pre id="payee-import-pretty" style="background:#f5f5f5;border:1px solid #ddd;border-radius:4px;padding:10px;font-size:11px;overflow:auto;margin-top:4px;white-space:pre-wrap;word-break:break-all;"></pre>
         </div>
       </div>
     </div>
@@ -2466,22 +2416,6 @@ document.getElementById('settings-add-btn').addEventListener('click', () => show
 
 document.getElementById('sf-save-btn').addEventListener('click', saveAccountConfig);
 document.getElementById('sf-cancel-btn').addEventListener('click', hideAccountForm);
-document.getElementById('settings-export-btn').addEventListener('click', () => doExportSettings(false));
-document.getElementById('settings-import-btn').addEventListener('click', doImportSettings);
-
-function doExportSettings(includeTransactions = false) {
-  const payload = {
-    accounts: state.userConfig.accounts,
-    payeeRules: state.userConfig.payeeRules,
-  };
-  if (includeTransactions) {
-    payload.transactions = state.transactions;
-  }
-  const json = exportBackupJSON(payload);
-  document.getElementById('settings-export-field').value = json;
-  document.getElementById('settings-export-pretty').textContent = JSON.stringify(JSON.parse(json), null, 2);
-  document.getElementById('settings-export-section').style.display = 'block';
-}
 
 function applyImportedBackup(data) {
   data.accounts.forEach(a => { if (!a.id) a.id = crypto.randomUUID(); });
@@ -2511,23 +2445,6 @@ function applyImportedBackup(data) {
       document.getElementById('load-summary').style.display = 'none';
     }
   }
-}
-
-function doImportSettings() {
-  const raw = document.getElementById('settings-import-field').value.trim();
-  const errEl = document.getElementById('settings-import-error');
-  const result = importBackupJSON(raw);
-  if (!result.ok) {
-    errEl.textContent = result.error;
-    errEl.style.display = 'block';
-    document.getElementById('settings-import-section').style.display = 'none';
-    return;
-  }
-  applyImportedBackup(result.data);
-
-  errEl.style.display = 'none';
-  document.getElementById('settings-import-pretty').textContent = JSON.stringify(result.data, null, 2);
-  document.getElementById('settings-import-section').style.display = 'block';
 }
 
 // ══════════════════════════════════════════════════
@@ -3171,8 +3088,6 @@ function populateAccountDropdowns() {
 // ══════════════════════════════════════════════════
 document.getElementById('payee-discover-btn').addEventListener('click', doDiscoverPayeeCandidates);
 document.getElementById('payee-add-selected-btn').addEventListener('click', doAddSelectedPayeeRules);
-document.getElementById('payee-export-btn').addEventListener('click', doExportPayeeRules);
-document.getElementById('payee-import-btn').addEventListener('click', doImportPayeeRules);
 
 function renderPayeeRules() {
   const rules = mergePayeeRules(state.userConfig.payeeRules || {}, []);
@@ -3310,31 +3225,6 @@ function doAddSelectedPayeeRules() {
   doDiscoverPayeeCandidates();
 }
 
-function doExportPayeeRules() {
-  const json = exportPayeeRulesJSON(state.userConfig.payeeRules || {});
-  document.getElementById('payee-export-field').value = json;
-  document.getElementById('payee-export-pretty').textContent = JSON.stringify(JSON.parse(json), null, 2);
-  document.getElementById('payee-export-section').style.display = 'block';
-}
-
-function doImportPayeeRules() {
-  const raw = document.getElementById('payee-import-field').value.trim();
-  const errEl = document.getElementById('payee-import-error');
-  const result = importPayeeRulesJSON(raw);
-  if (!result.ok) {
-    errEl.textContent = result.error;
-    errEl.style.display = 'block';
-    document.getElementById('payee-import-section').style.display = 'none';
-    return;
-  }
-  state.userConfig.payeeRules = result.rules;
-  saveConfig();
-  renderPayeeRules();
-  errEl.style.display = 'none';
-  document.getElementById('payee-import-pretty').textContent = JSON.stringify(result.rules, null, 2);
-  document.getElementById('payee-import-section').style.display = 'block';
-}
-
 // ══════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════
@@ -3349,10 +3239,6 @@ initGDrive();
 // ══════════════════════════════════════════════════
 function isValidLast4(val) {
   return typeof val === 'string' && /^[a-zA-Z0-9]{4}$/.test(val);
-}
-
-function exportAccountsJSON(accounts) {
-  return JSON.stringify(accounts);
 }
 
 function importAccountsJSON(jsonString) {
@@ -3505,11 +3391,6 @@ function mergePayeeRules(existingRules = {}, additions = []) {
     if (arr.length > 0) sorted[cat] = arr;
   }
   return sorted;
-}
-
-function exportPayeeRulesJSON(rules = {}) {
-  const normalized = mergePayeeRules(rules, []);
-  return JSON.stringify(normalized);
 }
 
 function importPayeeRulesJSON(jsonString) {
@@ -3736,8 +3617,8 @@ window.__financeLib = {
   parseCSV, parseCSVLine, isHeaderRow, isSummaryRow, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
   parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
   totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
-  exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,
-  normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
+  importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,
+  normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, importPayeeRulesJSON,
   isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildDriveQuery, extractGoogleApiError, validateBackupSafety, buildMoveParentParams, isUsableDriveFile,
   CAT_LIST, ALL_SUBS, VALID_CATS, SUB_TO_PARENT,
 };

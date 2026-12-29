@@ -166,95 +166,6 @@ test.describe('Delete Account Profile', () => {
   });
 });
 
-test.describe('Export Settings', () => {
-  test('export button shows JSON textarea containing all account profiles', async ({ page }) => {
-    await seedAccounts(page);
-    await page.goto('index.html');
-    await page.click('[data-view="settings"]');
-    await page.click('#settings-export-btn');
-    await expect(page.locator('#settings-export-section')).toBeVisible();
-    const json = await page.locator('#settings-export-field').inputValue();
-    expect(json).toContain('seed-acct-1');
-    expect(json).toContain('Chase');
-    expect(json).toContain('1234');
-  });
-});
-
-test.describe('Import Settings', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('index.html');
-    await page.click('[data-view="settings"]');
-  });
-
-  test('pasting valid exported JSON and importing restores all accounts', async ({ page }) => {
-    const validJSON = JSON.stringify([{
-      id: 'imported-1',
-      name: 'Imported Bank',
-      last4: '9999',
-      inputCsvFormat: ['date', 'description', null, 'amount'],
-    }]);
-    await page.fill('#settings-import-field', validJSON);
-    await page.click('#settings-import-btn');
-    await expect(page.locator('#settings-import-error')).toBeHidden();
-    await expect(page.locator('#settings-tbody')).toContainText('Imported Bank');
-    await expect(page.locator('#settings-tbody')).toContainText('*9999');
-  });
-
-  test('importing malformed JSON shows inline validation error', async ({ page }) => {
-    await page.fill('#settings-import-field', '{not valid json}');
-    await page.click('#settings-import-btn');
-    await expect(page.locator('#settings-import-error')).toBeVisible();
-  });
-
-  test('importing a full backup with transactions replaces existing transactions and bootstraps Load and Budget views', async ({ page }) => {
-    await page.evaluate(() => {
-      localStorage.setItem('financeTrackerTx', JSON.stringify([
-        { id: 'old-1', accountKey: 'Old *0000', date: '2025-01-01', description: 'OLD TX', amount: -99, category: 'Misc', fix: false },
-      ]));
-    });
-    await page.reload();
-    await page.click('[data-view="settings"]');
-
-    const backup = JSON.stringify({
-      accounts: [{ id: 'imp-1', name: 'Chase', last4: '1234', type: 'credit', inputCsvFormat: ['date', 'description', 'amount'] }],
-      payeeRules: { 'Coffee / Bakery': ['STARBUCKS'] },
-      transactions: [
-        { id: 'new-1', accountKey: 'Chase *1234', date: '2026-02-01', description: 'STARBUCKS', amount: -6.25, category: 'Coffee / Bakery', fix: false },
-      ],
-    });
-    await page.fill('#settings-import-field', backup);
-    await page.click('#settings-import-btn');
-
-    await expect(page.locator('#settings-import-error')).toBeHidden();
-    await page.click('[data-view="load"]');
-    await expect(page.locator('#total-tx-count')).toHaveText('1');
-    await expect(page.locator('#accounts-list')).toContainText('Chase *1234');
-    await expect(page.locator('#accounts-list')).not.toContainText('Old *0000');
-  });
-
-  test('importing settings without transactions preserves existing transactions', async ({ page }) => {
-    await page.evaluate(() => {
-      localStorage.setItem('financeTrackerTx', JSON.stringify([
-        { id: 'keep-1', accountKey: 'Existing *0000', date: '2025-01-01', description: 'KEEP ME', amount: -42, category: 'Misc', fix: false },
-      ]));
-    });
-    await page.reload();
-    await page.click('[data-view="settings"]');
-
-    const settingsOnly = JSON.stringify({
-      accounts: [{ id: 'imp-1', name: 'Chase', last4: '1234', type: 'credit', inputCsvFormat: ['date', 'description', 'amount'] }],
-      payeeRules: { 'Coffee / Bakery': ['STARBUCKS'] },
-    });
-    await page.fill('#settings-import-field', settingsOnly);
-    await page.click('#settings-import-btn');
-
-    await page.click('[data-view="load"]');
-    await expect(page.locator('#total-tx-count')).toHaveText('1');
-    await expect(page.locator('#accounts-list')).toContainText('Existing *0000');
-  });
-
-});
-
 test.describe('Amount Sign Inversion', () => {
   async function addInvertAccount(page) {
     await page.goto('index.html');
@@ -323,27 +234,16 @@ test.describe('Account Type', () => {
 });
 
 test.describe('Payee Auto-Categorize Rules', () => {
-  test('imports, displays alphabetically by category, exports minified JSON, and discovers verified candidates', async ({ page }) => {
+  test('displays persisted rules alphabetically by category and discovers verified candidates', async ({ page }) => {
     await page.goto('index.html');
-    await page.click('[data-view="settings"]');
-
-    const rulesJson = JSON.stringify({
-      'Restaurants': ['ZETA GRILL', 'ALPHA DINER'],
-      'Coffee / Bakery': ['MORNING BREW'],
-    });
-    await page.fill('#payee-import-field', rulesJson);
-    await page.click('#payee-import-btn');
-
-    await expect(page.locator('#payee-rules-list')).toContainText('Coffee / Bakery');
-    await expect(page.locator('#payee-rules-list')).toContainText('ALPHA DINER');
-
-    await page.click('#payee-export-btn');
-    const exported = await page.inputValue('#payee-export-field');
-    expect(exported).not.toContain('\n');
-    expect(JSON.parse(exported)['Restaurants']).toEqual(['ALPHA DINER', 'ZETA GRILL']);
-
-    // Seed loaded transactions with a 6-count single-category payee and a multi-category payee (VENMO)
     await page.evaluate(() => {
+      localStorage.setItem('financeTrackerConfig', JSON.stringify({
+        accounts: [],
+        payeeRules: {
+          'Restaurants': ['ZETA GRILL', 'ALPHA DINER'],
+          'Coffee / Bakery': ['MORNING BREW'],
+        },
+      }));
       const txs = [
         ...Array.from({ length: 6 }, (_, i) => ({
           id: `t${i}`, accountKey: 'Chase *1234', date: '2026-01-10',
@@ -363,6 +263,9 @@ test.describe('Payee Auto-Categorize Rules', () => {
     await page.reload();
     await page.click('[data-view="settings"]');
 
+    await expect(page.locator('#payee-rules-list')).toContainText('Coffee / Bakery');
+    await expect(page.locator('#payee-rules-list')).toContainText('ALPHA DINER');
+
     await page.click('#payee-discover-btn');
     await expect(page.locator('#payee-candidates-tbody tr')).toHaveCount(1);
     await expect(page.locator('#payee-candidates-tbody .payee-candidate-pattern')).toHaveValue('TACO PLACE');
@@ -374,25 +277,28 @@ test.describe('Payee Auto-Categorize Rules', () => {
 
   test('deleting a payee rule removes it from the list and shows empty state when none remain', async ({ page }) => {
     await page.goto('index.html');
+    await page.evaluate(() => {
+      localStorage.setItem('financeTrackerConfig', JSON.stringify({
+        accounts: [],
+        payeeRules: { 'Coffee / Bakery': ['STARBUCKS'] },
+      }));
+    });
+    await page.reload();
     await page.click('[data-view="settings"]');
-
-    await page.fill('#payee-import-field', JSON.stringify({ 'Coffee / Bakery': ['STARBUCKS'] }));
-    await page.click('#payee-import-btn');
     await expect(page.locator('#payee-rules-list')).toContainText('STARBUCKS');
 
     await page.locator('#payee-rules-list button[title="Remove pattern"]').click();
     await expect(page.locator('#payee-rules-empty')).toBeVisible();
   });
 
-  test('importing invalid payee rules JSON displays an error message', async ({ page }) => {
+  test('manual settings and payee JSON import/export sections are not shown in Settings', async ({ page }) => {
     await page.goto('index.html');
     await page.click('[data-view="settings"]');
 
-    await page.fill('#payee-import-field', '{"UnknownCategory":["FOO"]}');
-    await page.click('#payee-import-btn');
-
-    await expect(page.locator('#payee-import-error')).toBeVisible();
-    await expect(page.locator('#payee-import-error')).toContainText('Unknown');
+    await expect(page.locator('#settings-export-btn')).toHaveCount(0);
+    await expect(page.locator('#settings-import-btn')).toHaveCount(0);
+    await expect(page.locator('#payee-export-btn')).toHaveCount(0);
+    await expect(page.locator('#payee-import-btn')).toHaveCount(0);
   });
 });
 

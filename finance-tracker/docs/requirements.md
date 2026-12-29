@@ -32,7 +32,6 @@ A lightweight, client-side personal finance tracker (single-file HTML/JS, no bac
 
 ### 4. Settings
 - **Account Profiles**: Add, edit, and delete account profiles with `last4` validation, account type (`credit` / `bank`), column format validation, optional amount sign inversion (`-amount`), and automatic `accountKey` cascade across stored transactions when an account's name or `last4` is changed.
-- **Payee Auto-Categorize Rules**: Manage payee rules per category (stored uppercase with case-insensitive, whitespace-normalized deduplication), export/import rules JSON, and discover candidate rules from existing categorized credit card and checking/ACH transactions.
-- **Settings & Full Backup Export/Import**: Export/import settings-only JSON or full backups (accounts + payee rules + transactions).
+- **Payee Auto-Categorize Rules**: Manage payee rules per category (stored uppercase with case-insensitive, whitespace-normalized deduplication) and discover candidate rules from existing categorized credit card and checking/ACH transactions.
 - **Google Drive Sync**: Configure a Google OAuth Client ID, connect directly from the browser via Google Identity Services (`drive.file` scope), save/restore full JSON backups at `My Drive/apps/finance-tracker/finance-tracker-backup.json` (automatically ignoring trashed cached files), and display direct links to the synced Drive folder and backup file with animated status feedback.
 - **Cloud Backup Safety Guard**: Saving a backup to Google Drive is blocked when there are no local transactions, or when any account has more transactions in the existing cloud backup than locally (`cloud > local` per account, including accounts present in cloud but missing locally), preventing accidental overwrites.
