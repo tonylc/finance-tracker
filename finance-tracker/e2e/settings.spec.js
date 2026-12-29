@@ -655,8 +655,8 @@ test.describe('Google Drive Sync', () => {
       if (url.includes('/drive/v3/files/legacy-file-1') && url.includes('alt=media')) {
         return route.fulfill({ status: 200, contentType: 'application/json', body: existingCloudBackup });
       }
-      if (url.includes('/drive/v3/files/legacy-file-1') && url.includes('fields=id,parents')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'legacy-file-1', parents: ['my-drive-root-id'] }) });
+      if (url.includes('/drive/v3/files/legacy-file-1') && url.includes('fields=')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'legacy-file-1', name: 'finance-tracker-backup.json', trashed: false, parents: ['my-drive-root-id'] }) });
       }
       if (url.includes('/drive/v3/files') && method === 'POST') {
         const body = JSON.parse(route.request().postData() || '{}');
@@ -690,5 +690,69 @@ test.describe('Google Drive Sync', () => {
     await expect(page.locator('#gdrive-feedback')).toContainText('Saved backup to Google Drive');
     expect(patchUrl).toContain('addParents=folder-finance-tracker');
     expect(patchUrl).toContain('removeParents=my-drive-root-id');
+  });
+
+  test('ignores a trashed cached backupFileId, creates a fresh backup in apps/finance-tracker, and shows Drive links', async ({ page }) => {
+    await mockGoogleAuth(page);
+    let createdFreshFile = false;
+    let patchedTrashedFile = false;
+
+    await page.route('https://www.googleapis.com/**', async route => {
+      const url = route.request().url();
+      const method = route.request().method();
+
+      if (url.includes('/drive/v3/files/trashed-file-1') && url.includes('fields=')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ id: 'trashed-file-1', name: 'finance-tracker-backup.json', trashed: true, parents: ['root-id'] }),
+        });
+      }
+      if (url.includes('/upload/drive/v3/files/trashed-file-1') && method === 'PATCH') {
+        patchedTrashedFile = true;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      }
+      if (url.includes('/upload/drive/v3/files') && method === 'POST') {
+        createdFreshFile = true;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ id: 'fresh-file-1', name: 'finance-tracker-backup.json', modifiedTime: '2026-03-03T12:00:00Z' }),
+        });
+      }
+      if (url.includes('/drive/v3/files') && method === 'POST') {
+        const body = JSON.parse(route.request().postData() || '{}');
+        const id = body.name === 'apps' ? 'folder-apps' : 'folder-finance-tracker';
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id, name: body.name }) });
+      }
+      if (url.includes('/drive/v3/files') && method === 'GET') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ files: [] }) });
+      }
+      return route.fulfill({ status: 404, body: '{}' });
+    });
+
+    await seedAccounts(page);
+    await page.goto('index.html');
+    await page.evaluate((clientId) => {
+      localStorage.setItem('financeTrackerGDrive', JSON.stringify({
+        clientId,
+        backupFileId: 'trashed-file-1',
+        lastSyncedAt: '2026-03-01T12:00:00Z',
+      }));
+      localStorage.setItem('financeTrackerTx', JSON.stringify([
+        { id: 'tx-1', accountKey: 'Chase *1234', date: '2026-02-01', description: 'STARBUCKS', amount: -5.75, category: 'Coffee / Bakery', fix: false },
+      ]));
+    }, MOCK_CLIENT_ID);
+    await page.reload();
+    await page.click('[data-view="settings"]');
+
+    await page.click('#gdrive-connect-btn');
+    await page.click('#gdrive-push-btn');
+
+    await expect(page.locator('#gdrive-feedback')).toContainText('Saved backup to Google Drive');
+    expect(patchedTrashedFile).toBe(false);
+    expect(createdFreshFile).toBe(true);
+    await expect(page.locator('#gdrive-folder-link')).toHaveAttribute('href', 'https://drive.google.com/drive/folders/folder-finance-tracker');
+    await expect(page.locator('#gdrive-file-link')).toHaveAttribute('href', 'https://drive.google.com/file/d/fresh-file-1/view');
   });
 });
