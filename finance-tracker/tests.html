@@ -88,7 +88,7 @@ function runTests() {
     validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList, sortByDateDesc, sortByDateAsc, filterBySearch,
     exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4, ALL_SUBS, VALID_CATS,
     normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
-    isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildDriveQuery, extractGoogleApiError, validateBackupSafety,
+    isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildDriveQuery, extractGoogleApiError, validateBackupSafety, buildMoveParentParams,
   } = lib;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -1720,6 +1720,25 @@ function runTests() {
       assertEqual(res.ok, false);
       assertEqual(res.violations, [{ accountKey: 'Amex *9999', localCount: 0, cloudCount: 1 }]);
       assert(res.error.includes('Amex *9999 (0 local vs 1 in Drive)'), 'lists missing account');
+    });
+  });
+
+  // ── buildMoveParentParams ────────────────────────────────────────────────
+  suite('buildMoveParentParams', () => {
+    test('returns empty string when file is already in target folder', () => {
+      assertEqual(buildMoveParentParams(['folder-ft'], 'folder-ft'), '');
+    });
+
+    test('returns addParents and removeParents when file is in another folder', () => {
+      assertEqual(
+        buildMoveParentParams(['root-id-123'], 'folder-ft'),
+        '&addParents=folder-ft&removeParents=root-id-123'
+      );
+    });
+
+    test('returns only addParents when currentParents is empty or missing', () => {
+      assertEqual(buildMoveParentParams([], 'folder-ft'), '&addParents=folder-ft');
+      assertEqual(buildMoveParentParams(null, 'folder-ft'), '&addParents=folder-ft');
     });
   });
 

@@ -2732,11 +2732,14 @@ async function pushBackupToDrive() {
 
     let folderId = await findDriveFolderPath(GDRIVE_FOLDER_PATH);
     let fileId = '';
-    let foundOutsideFolder = false;
+    let foundInTargetFolder = false;
 
     if (folderId) {
       const inFolder = await findDriveFile(GDRIVE_BACKUP_FILENAME, null, folderId);
-      if (inFolder) fileId = inFolder.id;
+      if (inFolder) {
+        fileId = inFolder.id;
+        foundInTargetFolder = true;
+      }
     }
     if (!fileId && gdriveConfig.backupFileId) {
       fileId = gdriveConfig.backupFileId;
@@ -2745,7 +2748,6 @@ async function pushBackupToDrive() {
       const legacy = await findDriveFile(GDRIVE_BACKUP_FILENAME);
       if (legacy) {
         fileId = legacy.id;
-        foundOutsideFolder = true;
       }
     }
 
@@ -2755,12 +2757,17 @@ async function pushBackupToDrive() {
       });
       if (cloudRes.status === 404) {
         fileId = '';
-        foundOutsideFolder = false;
+        foundInTargetFolder = false;
         gdriveConfig.backupFileId = '';
         saveGDriveConfig();
-        const existing = folderId
-          ? (await findDriveFile(GDRIVE_BACKUP_FILENAME, null, folderId)) || (await findDriveFile(GDRIVE_BACKUP_FILENAME))
-          : await findDriveFile(GDRIVE_BACKUP_FILENAME);
+        let existing = null;
+        if (folderId) {
+          existing = await findDriveFile(GDRIVE_BACKUP_FILENAME, null, folderId);
+          if (existing) foundInTargetFolder = true;
+        }
+        if (!existing) {
+          existing = await findDriveFile(GDRIVE_BACKUP_FILENAME);
+        }
         if (existing) {
           fileId = existing.id;
           cloudRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
@@ -2804,7 +2811,18 @@ async function pushBackupToDrive() {
 
     let endpoint;
     if (fileId) {
-      const moveParams = foundOutsideFolder ? `&addParents=${encodeURIComponent(folderId)}&removeParents=root` : '';
+      let moveParams = '';
+      if (!foundInTargetFolder) {
+        const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,parents`, {
+          headers: { Authorization: `Bearer ${gdriveAccessToken}` },
+        });
+        if (metaRes.ok) {
+          const meta = await metaRes.json();
+          moveParams = buildMoveParentParams(meta.parents, folderId);
+        } else {
+          moveParams = buildMoveParentParams([], folderId);
+        }
+      }
       endpoint = `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,modifiedTime${moveParams}`;
     } else {
       endpoint = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime';
@@ -3633,13 +3651,24 @@ function validateBackupSafety(localTransactions, cloudTransactions) {
   return { ok: true, violations: [] };
 }
 
+function buildMoveParentParams(currentParents, targetFolderId) {
+  if (!targetFolderId) return '';
+  const parents = Array.isArray(currentParents) ? currentParents.filter(Boolean) : [];
+  if (parents.includes(targetFolderId)) return '';
+  let params = `&addParents=${encodeURIComponent(targetFolderId)}`;
+  if (parents.length > 0) {
+    params += `&removeParents=${encodeURIComponent(parents.join(','))}`;
+  }
+  return params;
+}
+
 window.__financeLib = {
   parseCSV, parseCSVLine, isHeaderRow, isSummaryRow, formatAccountKey, renameAccountKey, validateImport, buildHeaderMap,
   parseTransaction, deduplicateTransactions, flagDuplicateTransactions, filterByMonth, filterByDateRange, filterByAccount, nextAccountFilter, filterBySearch, aggregateByCategory,
   totalSpend, sortByDateDesc, sortByDateAsc, cycleCategoryByKey, validateExport, toCSV, buildExportFilename, toAllTransactionsCSV, parseAllTransactionsCSV, mergeCategorizedSession, getMonthList,
   exportAccountsJSON, importAccountsJSON, exportBackupJSON, importBackupJSON, isValidLast4,
   normalizePayee, applyPayeeRules, discoverPayeeCandidates, mergePayeeRules, exportPayeeRulesJSON, importPayeeRulesJSON,
-  isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildDriveQuery, extractGoogleApiError, validateBackupSafety,
+  isValidGoogleClientId, buildDriveMultipartBody, parseDriveFileList, buildDriveQuery, extractGoogleApiError, validateBackupSafety, buildMoveParentParams,
   CAT_LIST, ALL_SUBS, VALID_CATS, SUB_TO_PARENT,
 };
 </script>
